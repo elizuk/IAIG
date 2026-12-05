@@ -221,3 +221,52 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Investment Assistant (local / generated) ---
+
+# Secrets and local environment (keep the template)
+.env
+.env.*
+!.env.example
+*.pem
+credentials.json
+secrets.json
+
+# Virtual environments (in addition to the patterns above)
+.venv/
+venv/
+env/
+
+# SQLite databases and WAL/journal files (embedded DB, not a container)
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
+*.db-shm
+*.db-wal
+
+# Logs and temporary files
+logs/
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Generated and persistent application data
+/data/
+backend/data/
+
+# IDE and editor configuration
+.idea/
+.vscode/
+*.code-workspace
+
+# Local Compose overrides (may contain machine-specific settings)
+compose.override.yaml
+docker-compose.override.yml
