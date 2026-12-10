@@ -2,6 +2,8 @@
 
 Investment Assistant is an MVP for researching an investment from one screen. A Streamlit interface calls a FastAPI backend. The backend will orchestrate analysis agents with LangGraph and store document embeddings in Qdrant. This repository is the runnable foundation: API, UI, database, and vector store are wired together, and the analysis steps are still placeholders.
 
+See [UC1](docs/uc1.md) for the TEG scope, expected report, and acceptance criteria.
+
 ## Architecture
 
 The system is a modular monolith in three containers.
@@ -56,7 +58,7 @@ cp .env.example .env
 
 Leave `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, and `MARKET_DATA_API_KEY` empty until those integrations are chosen. The API still starts. Compose always sets `QDRANT_URL` and `DATABASE_PATH` for the backend, and `BACKEND_URL` for the frontend, so those values inside the containers stay on the Compose network.
 
-Set `SEC_USER_AGENT` to a contact string before any future SEC EDGAR calls. The placeholder value is `InvestmentAssistant contact@example.com`.
+Set `SEC_USER_AGENT` to your team name and a real contact email before using SEC EDGAR. The placeholder value is `InvestmentAssistant contact@example.com`.
 
 ## Start
 
@@ -71,6 +73,7 @@ Then open:
 - UI: http://127.0.0.1:8501
 - API health: http://127.0.0.1:8000/health
 - API status: http://127.0.0.1:8000/api/v1/status
+- Company lookup: http://127.0.0.1:8000/api/v1/companies/resolve?query=AAPL
 
 The UI shows whether the backend health check succeeded. Qdrant is also reachable on this machine at http://127.0.0.1:6333. That binding is limited to localhost.
 
