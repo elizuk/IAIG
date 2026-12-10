@@ -1,13 +1,20 @@
-"""API response schemas."""
+"""Schemas for HTTP responses, company and instrument data, and the agent scaffold."""
 
-from pydantic import BaseModel, Field
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class HealthResponse(BaseModel):
+    """Liveness response used by Compose and Streamlit."""
+
     status: str = Field(examples=["ok"])
 
 
 class DependencyStatus(BaseModel):
+    """Database connectivity and configuration flags for other dependencies."""
+
     database: str
     qdrant: str
     llm: str
@@ -16,6 +23,8 @@ class DependencyStatus(BaseModel):
 
 
 class StatusResponse(BaseModel):
+    """Application metadata and dependency states returned by ``/api/v1/status``."""
+
     name: str
     version: str
     environment: str
@@ -23,13 +32,69 @@ class StatusResponse(BaseModel):
 
 
 class AnalysisRequest(BaseModel):
-    """Subject passed into an agent. ``subject`` is typically a ticker."""
+    """Text input to the current LangGraph scaffold, typically a ticker."""
 
     subject: str = Field(min_length=1)
 
 
+# Company lookup and instrument verification
+
+
+class CompanyListing(BaseModel):
+    """A catalog entry linking a listed ticker and exchange to an SEC registrant."""
+
+    name: str = Field(min_length=1)
+    ticker: str = Field(min_length=1)
+    exchange: str = Field(min_length=1)
+    # A CIK is stored as text to preserve the leading zeros used by SEC APIs.
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+
+
+class CompanyIdentity(BaseModel):
+    """The SEC registrant associated with filings and company-level financial facts."""
+
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+    name: str = Field(min_length=1)
+
+
+class InstrumentIdentity(BaseModel):
+    """The specific common-stock listing used for instrument-level prices in UC1."""
+
+    ticker: str = Field(min_length=1)
+    exchange: str = Field(min_length=1)
+    instrument_type: Literal["common_stock"]
+
+
+class Evidence(BaseModel):
+    """Source URL with optional filing and location details for tracing a claim."""
+
+    source: str = Field(min_length=1)
+    url: HttpUrl
+    accession_number: str | None = None
+    filed_on: date | None = None
+    locator: str | None = None
+
+
+class InstrumentVerification(BaseModel):
+    """Result of classifying a ticker from one SEC filing cover page.
+
+    ``unsupported`` means the filing identifies a class outside UC1.
+    ``unconfirmed`` means the filing did not establish an eligible class.
+    """
+
+    ticker: str = Field(min_length=1)
+    status: Literal["confirmed", "unsupported", "unconfirmed"]
+    exchange: str | None = None
+    instrument_type: Literal["common_stock"] | None = None
+    security_title: str | None = None
+    evidence: Evidence | None = None
+
+
+# Contracts used by the placeholder agent workflow
+
+
 class AgentFinding(BaseModel):
-    """Structured result produced by one agent. Analysis is not implemented yet."""
+    """Shared result fields for each node in the current workflow scaffold."""
 
     agent: str
     subject: str
@@ -38,22 +103,32 @@ class AgentFinding(BaseModel):
 
 
 class FundamentalFinding(AgentFinding):
+    """Output from the company fundamentals branch."""
+
     agent: str = "fundamental"
 
 
 class MarketFinding(AgentFinding):
+    """Output from the market context branch."""
+
     agent: str = "market"
 
 
 class RiskFinding(AgentFinding):
+    """Output from the investment risk branch."""
+
     agent: str = "risk"
 
 
 class ReviewFinding(AgentFinding):
+    """Reviewer output. The scaffold's sources field contains agent names."""
+
     agent: str = "reviewer"
     sources: list[str] = Field(default_factory=list)
 
 
 class DecisionFinding(AgentFinding):
+    """Final workflow output. The scaffold currently leaves the outcome undecided."""
+
     agent: str = "decision"
     outcome: str = "undecided"
