@@ -2,6 +2,8 @@
 
 Investment Assistant is a modular monolith prepared for a hackathon MVP. Business logic lives in one backend application. Docker Compose runs that application next to a Streamlit UI and a Qdrant database.
 
+See [UC1](uc1.md) for the report contract and acceptance criteria.
+
 ## Modular monolith
 
 The backend is one Python process. Agents, the LangGraph workflow, the RAG pipeline, HTTP routes, and SQLAlchemy sessions are modules in that process. They share configuration and can share database sessions later. There is no per-agent service, queue, or separate API.
@@ -24,6 +26,7 @@ The API listens on `0.0.0.0:8000` inside the container and is published on the h
 
 - `GET /health` returns `{"status": "ok"}` when the process is up.
 - `GET /api/v1/status` reports the environment and whether SQLite, Qdrant, the LLM, embeddings, and market data are configured. It checks SQLite locally. It does not call Qdrant or an external API.
+- `GET /api/v1/companies/resolve?query=AAPL` resolves a name or ticker through the SEC catalog. The backend downloads it on demand, reuses it in memory for 24 hours, and keeps the last successful copy if a refresh fails.
 
 Startup creates the SQLite file. Missing provider keys do not stop the process.
 
@@ -42,8 +45,8 @@ The backend waits until the Qdrant healthcheck passes, then starts. Qdrant data 
 | `fundamental_agent` | Company filings and financial statements |
 | `market_agent` | Price, volume, and market context |
 | `risk_agent` | Downside scenarios and other material risks |
-| `reviewer_agent` | Consistency across the three findings |
-| `decision_agent` | Recommendation from the completed review |
+| `reviewer_agent` | Check evidence and contradictions across the three findings |
+| `decision_agent` | Synthesize a suggested horizon and assessments of risk and attractiveness |
 
 Fundamental, market, and risk analysis share one workflow state and run in parallel. The reviewer runs after all three have written their findings. The decision agent runs last. Each agent accepts an `AnalysisRequest` and returns its own finding model. The current bodies return placeholders and do not call a model or an external data source.
 
@@ -59,13 +62,15 @@ Session handling stays the same if the database URL changes. `build_database_url
 
 ## RAG and external data
 
+The planned UC1 workflow indexes SEC filings on demand, reuses previously indexed documents, and keeps filing URLs, publication dates, and sections with the indexed fragments.
+
 RAG is part of the backend package:
 
 - `rag/pipeline.py` will chunk source documents.
 - `rag/embeddings.py` selects an embedding provider from `EMBEDDING_PROVIDER` and `EMBEDDING_MODEL`. No model is loaded yet.
 - `rag/retriever.py` will query the `documents` collection in Qdrant.
 
-`tools/sec_edgar.py` and `tools/market_data.py` are client interfaces. No market-data vendor is selected, and neither client runs during startup.
+`tools/sec_edgar.py` fetches the company catalog. Filing retrieval and `tools/market_data.py` are still placeholders. Neither client runs during startup.
 
 ## Future migration
 
