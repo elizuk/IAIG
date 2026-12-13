@@ -8,6 +8,7 @@
 - Update the relevant documentation in the same change when implementation affects documented behavior, architecture, data contracts, or limitations.
 - Keep documentation concise and maintainable. Prefer updating and consolidating existing sections over appending new ones. Document architecture, contracts, rationale, and important limitations rather than duplicating implementation details.
 - Maintain shared coding-agent instructions and configuration as workflows change. Record material agent contributions, corrections and actual checks in [AGENTS_REPORT.md](AGENTS_REPORT.md). Preserve historical results and leave unverified [plan](plan.md) items open.
+- Prefer the simplest implementation that satisfies UC1 and TEG requirements. Reuse existing models and services before introducing new abstractions. Avoid speculative features, unnecessary defensive complexity, unrelated refactoring, and duplicated documentation. Justify substantial increases in code size or architectural complexity.
 
 ## Verification
 
