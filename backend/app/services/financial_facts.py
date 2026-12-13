@@ -3,7 +3,9 @@
 from datetime import date
 from decimal import Decimal
 
-from app.models.schemas import DataIssue, Evidence, FinancialFact, FinancialMetric
+from app.models.schemas import (
+    BalanceSheetFact, BalanceSheetMetric, DataIssue, Evidence, FinancialFact, FinancialMetric,
+)
 from app.tools.sec_edgar import FilingReference
 
 CONCEPTS: dict[FinancialMetric, tuple[str, ...]] = {
@@ -11,6 +13,100 @@ CONCEPTS: dict[FinancialMetric, tuple[str, ...]] = {
     "net_income": ("NetIncomeLoss",),
     "operating_income": ("OperatingIncomeLoss",),
 }
+
+BALANCE_SHEET_CONCEPTS: dict[BalanceSheetMetric, str] = {
+    "total_assets": "Assets",
+    "current_assets": "AssetsCurrent",
+    "total_liabilities": "Liabilities",
+    "current_liabilities": "LiabilitiesCurrent",
+    "shareholders_equity": "StockholdersEquity",
+    "cash_and_cash_equivalents": "CashAndCashEquivalentsAtCarryingValue",
+    "short_term_borrowings": "ShortTermBorrowings",
+    "commercial_paper": "CommercialPaper",
+    "long_term_debt_current": "LongTermDebtCurrent",
+    "long_term_debt_noncurrent": "LongTermDebtNoncurrent",
+}
+
+
+def _instant_amounts(concept: object, filing: FilingReference) -> set[tuple[int | None, Decimal]]:
+    units = concept.get("units") if isinstance(concept, dict) else None
+    rows = units.get("USD") if isinstance(units, dict) else None
+    if not isinstance(rows, list):
+        return set()
+
+    amounts = set()
+    for row in rows:
+        if not isinstance(row, dict) or (
+            "start" in row
+            or row.get("accn") != filing.accession_number
+            or row.get("filed") != filing.filed_on.isoformat()
+            or row.get("end") != filing.report_date.isoformat()
+            or row.get("form") != "10-K"
+            or row.get("fp") != "FY"
+            or type(row.get("val")) not in (int, Decimal)
+        ):
+            continue
+        value = Decimal(row["val"])
+        if value.is_finite():
+            year = row.get("fy")
+            amounts.add((year if type(year) is int else None, value))
+    return amounts
+
+
+def normalize_balance_sheet_facts(
+    payload: dict, filing: FilingReference
+) -> tuple[list[BalanceSheetFact], dict[BalanceSheetMetric, str]]:
+    """Return original balances and metric-specific limitations for one selected 10-K."""
+    if filing.form != "10-K":
+        raise ValueError("Balance sheet normalization requires an original 10-K.")
+    namespace = payload["facts"].get("us-gaap")
+    concepts = namespace if isinstance(namespace, dict) else {}
+    facts = []
+    issues: dict[BalanceSheetMetric, str] = {}
+    for metric, tag in BALANCE_SHEET_CONCEPTS.items():
+        amounts = _instant_amounts(concepts.get(tag), filing)
+        if not amounts:
+            # Commercial paper is optional detail, never a proxy for all short-term debt.
+            if metric != "commercial_paper":
+                issues[metric] = f"Missing annual USD balance for {tag}."
+            continue
+        if len(amounts) > 1:
+            issues[metric] = f"Conflicting balances or fiscal years for {tag}."
+            continue
+        ((year, value),) = amounts
+        if value < 0 and metric != "shareholders_equity":
+            issues[metric] = f"Invalid negative balance for {tag}."
+            continue
+        facts.append(BalanceSheetFact(
+            metric=metric,
+            value=value,
+            unit="USD",
+            report_date=filing.report_date,
+            fiscal_year=year,
+            evidence=Evidence(
+                source="SEC EDGAR Company Facts",
+                url=filing.url,
+                accession_number=filing.accession_number,
+                filed_on=filing.filed_on,
+                locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
+            ),
+        ))
+
+    balances = {fact.metric: fact for fact in facts}
+    paper = balances.get("commercial_paper")
+    short = balances.get("short_term_borrowings")
+    if paper and short and paper.value > short.value:
+        issues["short_term_borrowings"] = "Commercial paper exceeds reported short-term borrowings."
+    debt_metrics: tuple[BalanceSheetMetric, ...] = (
+        "short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent",
+    )
+    years = {f.fiscal_year for f in facts if f.metric in debt_metrics and f.fiscal_year is not None}
+    for key in debt_metrics:
+        if key not in balances:
+            issues[key] += " Debt coverage is incomplete."
+        elif len(years) > 1:
+            issues[key] = "Debt components have inconsistent fiscal years."
+    return facts, issues
 
 
 def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date, int, Decimal]]:

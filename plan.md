@@ -139,11 +139,11 @@ Build a deterministic financial analysis layer.
 ### Phase 3.3 – Financial Health
 
 - [x] Define the required balance sheet metrics.
-- [ ] Extend financial models to support point-in-time facts.
-- [ ] Normalize assets and liabilities.
-- [ ] Normalize shareholders' equity.
-- [ ] Normalize cash and cash equivalents.
-- [ ] Normalize interest-bearing debt.
+- [x] Extend financial models to support point-in-time facts.
+- [x] Normalize assets and liabilities.
+- [x] Normalize shareholders' equity.
+- [x] Normalize cash and cash equivalents.
+- [x] Normalize interest-bearing debt.
 - [ ] Calculate total debt and net debt where supported.
 - [ ] Calculate selected leverage and liquidity indicators.
 - [ ] Test balance sheet normalization and calculations.

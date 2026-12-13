@@ -119,6 +119,30 @@ class FinancialFact(BaseModel):
     evidence: Evidence
 
 
+BalanceSheetMetric = Literal[
+    "total_assets", "current_assets", "total_liabilities", "current_liabilities",
+    "shareholders_equity", "cash_and_cash_equivalents", "short_term_borrowings",
+    "commercial_paper", "long_term_debt_current", "long_term_debt_noncurrent",
+]
+
+
+class BalanceSheetFact(BaseModel):
+    """A reported USD balance at the annual reporting date."""
+
+    metric: BalanceSheetMetric
+    value: Decimal = Field(allow_inf_nan=False)
+    unit: Literal["USD"]
+    report_date: date
+    fiscal_year: int | None = None
+    evidence: Evidence
+
+    @model_validator(mode="after")
+    def validate_balance(self) -> "BalanceSheetFact":
+        if self.metric != "shareholders_equity" and self.value < 0:
+            raise ValueError("Only shareholders' equity may be negative")
+        return self
+
+
 class FinancialIndicator(BaseModel):
     """One financial result with the reported facts considered for it."""
 

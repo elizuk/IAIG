@@ -37,6 +37,25 @@ The standalone helpers in [financial_facts.py](../backend/app/services/financial
 
 Missing years remain gaps. The older period receives `nonconsecutive_periods` if end dates are outside 350–380 days apart, the newer period does not start the next day, or fiscal years do not advance by one. Start dates and fiscal years are checked only when facts establish them. Incomplete evidence cannot establish comparability. Coverage depends on supplied metadata and supported annual tags. These helpers fetch no archives and leave snapshot, CLI, API and profitability calculations unchanged.
 
+### Latest annual balance sheet
+
+The standalone `normalize_balance_sheet_facts(payload, filing)` uses the caller's latest selected original 10-K and existing Company Facts payload. It returns an ordered list of `BalanceSheetFact` objects and a dictionary of limitation messages keyed by balance sheet metric. The dictionary is separate from snapshot issues. Acquisition, the CLI and the API do not invoke this function.
+
+Only `FY` USD observations without a start date qualify. Form, accession, filing date and reporting end date must match the selected original filing. Identical observations collapse. Conflicting values or fiscal years for a concept are withheld. Missing amounts remain absent. A reported zero is valid, and only equity may be negative.
+
+| Balance | Supported US-GAAP concepts |
+| --- | --- |
+| Total and current assets | `Assets`, `AssetsCurrent` |
+| Total and current liabilities | `Liabilities`, `LiabilitiesCurrent` |
+| Equity attributable to the parent | `StockholdersEquity` |
+| Cash and cash equivalents, excluding separate marketable securities | `CashAndCashEquivalentsAtCarryingValue` |
+| Short-term financing | `ShortTermBorrowings` and optional `CommercialPaper` detail |
+| Current maturities and remaining noncurrent term debt | `LongTermDebtCurrent`, `LongTermDebtNoncurrent` |
+
+Interest-bearing debt coverage requires short-term borrowings and both term debt components. Commercial paper can be included in short-term borrowings. Never add it to that aggregate or use it alone to establish full coverage. The normalizer ignores `LongTermDebt` because it overlaps the two maturity components. Total liabilities include nonfinancial obligations and cannot substitute for debt. Missing components, inconsistent debt years or commercial paper exceeding the broader balance generate limitations while available source facts remain visible.
+
+Operating leases are excluded. The MVP also omits separately tagged finance leases and combined debt-and-finance-lease concepts because they cannot reliably be combined with debt-only balances. Embedded lease amounts cannot be isolated here. Custom tags and issuer-specific classifications can leave coverage incomplete even when all supported tags exist. No debt totals or ratios are calculated. See the [verified filing examples](../backend/tests/fixtures/README.md#balance-sheet-verification).
+
 ### Financial calculator
 
 [`calculate_profitability(snapshot)`](../backend/app/services/financial_calculator.py) is implemented as a standalone Python function. The CLI, API and analytical workflow do not yet call it. It reads one snapshot without requiring a closing price and returns net profit margin followed by operating margin. Each calculation divides the corresponding income by positive revenue and multiplies by 100 using Decimal arithmetic.
@@ -81,6 +100,7 @@ Revenue growth requires positive previous revenue and nonnegative current revenu
 | `InstrumentIdentity` | A ticker, exchange and `common_stock` type appear only after the acquisition service accepts the cover evidence. The parser's `confirmed` status describes the title classification. The service also checks the exchange and incorporation. |
 | `ClosingPrice` | The normalized quote contains the listing ticker, positive finite decimal close, USD currency, New York session date and provider evidence. The source URL identifies the endpoint and omits the key. |
 | `FinancialFact` | A reported revenue, net income or operating income amount. The model carries USD, fiscal start and end dates, fiscal year, `FY` and filing evidence. The normalizer takes the raw SEC payload and the selected `FilingReference`. |
+| `BalanceSheetFact` | A metric and finite Decimal USD balance at one `report_date`, the reported fiscal year when known, and filing evidence with the Item 8 XBRL concept. |
 | `FinancialIndicator` | Margins and changes retain the formula, unit (`%` or `USD`), current fiscal dates and all candidate facts with evidence. Comparisons add `comparison_period_start` and `comparison_period_end` where known, with current inputs before previous inputs. An `available` result has a finite Decimal value. An `unavailable` result has a null value and a reason. |
 | `Evidence` | Source name and URL, with optional accession number, filing date and locator. SEC financial facts point to Item 8 and the selected XBRL tag. |
 | `CompanySnapshot`, `DataIssue` | The snapshot carries gathering time in UTC, the company and listing, optional instrument verification, instrument and price, a list of financial facts, and a list of issues. Each issue identifies its component, code and message, with an optional financial metric. |
