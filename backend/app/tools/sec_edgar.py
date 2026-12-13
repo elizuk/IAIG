@@ -2,15 +2,21 @@
 
 import logging
 import re
+from datetime import date
+from decimal import Decimal
+from typing import Literal
 
 import httpx
 from bs4 import BeautifulSoup
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, HttpUrl
 
 from app.config import get_settings
 from app.models.schemas import CompanyListing, Evidence, InstrumentVerification
 
 COMPANY_CATALOG_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
+SUBMISSIONS_URL = "https://data.sec.gov/submissions"
+COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts"
+FILINGS_ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data"
 logger = logging.getLogger(__name__)
 
 
@@ -18,35 +24,59 @@ class SecCatalogUnavailable(RuntimeError):
     """The SEC company catalog could not be loaded or validated."""
 
 
-class FilingReference(BaseModel):
-    """Placeholder reference for the planned SEC submissions lookup."""
+class SecFilingsUnavailable(RuntimeError):
+    """SEC filing metadata or a filing document could not be loaded or validated."""
 
-    subject: str
-    form: str
-    url: str | None = None
+
+class SecCompanyFactsUnavailable(RuntimeError):
+    """Company Facts could not be fetched or associated with the requested CIK."""
+
+
+class FilingReference(BaseModel):
+    """A periodic SEC filing with its publication date, reporting date, and document URL."""
+
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+    form: Literal["10-K", "10-Q"]
+    accession_number: str = Field(pattern=r"^[0-9]{10}-[0-9]{2}-[0-9]{6}$")
+    filed_on: date
+    report_date: date
+    url: HttpUrl
 
 
 def verify_instrument_type(
-    html: str, *, ticker: str, filing_url: str, accession_number: str
+    html: str,
+    *,
+    ticker: str,
+    filing_url: str,
+    accession_number: str,
+    filed_on: date | None = None,
 ) -> InstrumentVerification:
     """Classify a ticker from SEC filing HTML already provided by the caller."""
     symbol = ticker.strip().upper()
     rows: dict[str, dict[str, set[str]]] = {}
-    fields = {"dei:tradingsymbol", "dei:security12btitle", "dei:securityexchangename"}
+    jurisdiction_field = "dei:entityincorporationstatecountrycode"
+    fields = {"dei:tradingsymbol", "dei:security12btitle", "dei:securityexchangename", jurisdiction_field}
+    jurisdictions = set()
 
     # iXBRL tags for one listing share a contextRef even when they are far apart in the HTML.
     for tag in BeautifulSoup(html, "html.parser").find_all("ix:nonnumeric"):
         field = tag.get("name", "").lower()
         context = tag.get("contextref")
-        if context and field in fields:
-            value = " ".join(tag.get_text(" ", strip=True).split())
-            if value:
-                # Collapse identical tags while preserving conflicting values for validation.
-                rows.setdefault(context, {}).setdefault(field, set()).add(value)
+        if not context or field not in fields:
+            continue
+        value = " ".join(tag.get_text(" ", strip=True).split())
+        if not value:
+            continue
+        if field == jurisdiction_field:
+            jurisdictions.add(value)
+        else:
+            # Collapse identical tags while preserving conflicting values for validation.
+            rows.setdefault(context, {}).setdefault(field, set()).add(value)
 
     matching_contexts = [
         context for context, row in rows.items()
-        if row.get("dei:tradingsymbol") == {symbol}
+        if {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
+        == {symbol.replace(".", "-")}
     ]
     # A missing or ambiguous context cannot establish an instrument type.
     if len(matching_contexts) != 1:
@@ -66,7 +96,10 @@ def verify_instrument_type(
     # Check exclusions first. A depositary security can mention common stock.
     status = "unconfirmed"
     instrument_type = None
-    if re.search(r"\b(?:preferred|preference|depositary)\b", title_key):
+    if re.search(
+        r"\b(?:preferred|preference|depositary|depository|warrants?|rights?|units?|"
+        r"notes?|bonds?|debentures?|adr|ads|etf|fund)\b", title_key
+    ):
         status = "unsupported"
     elif re.search(r"\b(?:common stock|common shares|ordinary shares)\b", title_key):
         status = "confirmed"
@@ -78,11 +111,16 @@ def verify_instrument_type(
         status=status,
         instrument_type=instrument_type,
         security_title=title,
+        incorporation_jurisdiction=next(iter(jurisdictions)) if len(jurisdictions) == 1 else None,
         evidence=Evidence(
             source="SEC EDGAR",
             url=filing_url,
             accession_number=accession_number,
-            locator=f"Cover page · {symbol} · dei:Security12bTitle · contextRef={context}",
+            filed_on=filed_on,
+            locator=(
+                f"Cover page · {symbol} · dei:Security12bTitle · contextRef={context}"
+                + (" · dei:EntityIncorporationStateCountryCode" if len(jurisdictions) == 1 else "")
+            ),
         ),
     )
 
@@ -92,6 +130,30 @@ class SecEdgarClient:
 
     def __init__(self, user_agent: str | None = None) -> None:
         self.user_agent = user_agent if user_agent is not None else get_settings().sec_user_agent
+
+    def get_company_facts(self, cik: str) -> dict:
+        """Fetch the raw Company Facts document for one registrant."""
+        if not re.fullmatch(r"[0-9]{10}", cik):
+            raise ValueError("An SEC CIK must contain exactly ten digits.")
+
+        try:
+            response = httpx.get(
+                f"{COMPANY_FACTS_URL}/CIK{cik}.json",
+                headers={"User-Agent": self.user_agent},
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            payload = response.json(parse_float=Decimal)
+            if (
+                not isinstance(payload, dict)
+                or type(payload.get("cik")) is not int
+                or payload["cik"] != int(cik)
+                or not isinstance(payload.get("facts"), dict)
+            ):
+                raise ValueError("Invalid SEC Company Facts document.")
+        except (httpx.HTTPError, ValueError) as exc:
+            raise SecCompanyFactsUnavailable("Could not load SEC Company Facts.") from exc
+        return payload
 
     def list_companies(self) -> tuple[CompanyListing, ...]:
         """Load exchange listings, skipping invalid rows in a valid SEC catalog."""
@@ -143,6 +205,80 @@ class SecEdgarClient:
             raise SecCatalogUnavailable("The SEC company catalog has no exchange listings.")
         return tuple(listings)
 
-    def list_filings(self, subject: str) -> list[FilingReference]:
-        """Planned entry point for retrieving a company's filing metadata."""
-        raise NotImplementedError("SEC EDGAR retrieval is not implemented yet.")
+    def list_filings(self, cik: str) -> list[FilingReference]:
+        """Read 10-K and 10-Q metadata from the registrant's recent SEC submissions."""
+        if not re.fullmatch(r"[0-9]{10}", cik):
+            raise ValueError("An SEC CIK must contain exactly ten digits.")
+
+        try:
+            response = httpx.get(
+                f"{SUBMISSIONS_URL}/CIK{cik}.json",
+                headers={"User-Agent": self.user_agent},
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            recent = response.json()["filings"]["recent"]
+            columns = (
+                recent["form"],
+                recent["accessionNumber"],
+                recent["filingDate"],
+                recent["reportDate"],
+                recent["primaryDocument"],
+            )
+            if any(not isinstance(column, list) for column in columns):
+                raise ValueError("SEC submissions columns must be arrays.")
+
+            filings = []
+            # SEC stores each field as a column. Fail if the column lengths do not match.
+            for form, accession_number, filed_on, report_date, document in zip(*columns, strict=True):
+                if form not in ("10-K", "10-Q"):
+                    continue
+                if not isinstance(accession_number, str):
+                    raise ValueError("Invalid filing accession number.")
+                if not isinstance(document, str) or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9._-]*\.html?", document, re.IGNORECASE
+                ):
+                    raise ValueError("Invalid primary document filename.")
+
+                # EDGAR archive paths omit the leading CIK zeros and accession dashes.
+                accession_directory = accession_number.replace("-", "")
+                url = f"{FILINGS_ARCHIVE_URL}/{int(cik)}/{accession_directory}/{document}"
+                filing = FilingReference(
+                    cik=cik,
+                    form=form,
+                    accession_number=accession_number,
+                    filed_on=filed_on,
+                    report_date=report_date,
+                    url=url,
+                )
+                filings.append(filing)
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise SecFilingsUnavailable("Could not load SEC filing metadata.") from exc
+
+        return filings
+
+    def get_latest_10k(self, cik: str) -> FilingReference | None:
+        """Select the most recently filed original 10-K from the recent submissions."""
+        annual_filings = (filing for filing in self.list_filings(cik) if filing.form == "10-K")
+        return max(annual_filings, key=lambda filing: filing.filed_on, default=None)
+
+    def verify_filing_instrument(
+        self, filing: FilingReference, *, ticker: str
+    ) -> InstrumentVerification:
+        """Download the selected filing and verify the ticker against its cover page."""
+        document_url = str(filing.url)
+        try:
+            response = httpx.get(
+                document_url, headers={"User-Agent": self.user_agent}, timeout=10.0
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise SecFilingsUnavailable("Could not load the SEC filing document.") from exc
+
+        return verify_instrument_type(
+            response.text,
+            ticker=ticker,
+            filing_url=document_url,
+            accession_number=filing.accession_number,
+            filed_on=filing.filed_on,
+        )

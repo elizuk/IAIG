@@ -1,6 +1,7 @@
 """Schemas for HTTP responses, company and instrument data, and the agent scaffold."""
 
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
@@ -75,6 +76,17 @@ class Evidence(BaseModel):
     locator: str | None = None
 
 
+class ClosingPrice(BaseModel):
+    """Unadjusted market close for one instrument and trade date."""
+
+    ticker: str = Field(min_length=1)
+    close: Decimal = Field(gt=0, allow_inf_nan=False)
+    currency: str
+    session_date: date
+    source: str
+    evidence: Evidence | None = None
+
+
 class InstrumentVerification(BaseModel):
     """Result of classifying a ticker from one SEC filing cover page.
 
@@ -87,7 +99,44 @@ class InstrumentVerification(BaseModel):
     exchange: str | None = None
     instrument_type: Literal["common_stock"] | None = None
     security_title: str | None = None
+    incorporation_jurisdiction: str | None = None
     evidence: Evidence | None = None
+
+
+FinancialMetric = Literal["revenue", "net_income", "operating_income"]
+
+
+class FinancialFact(BaseModel):
+    """A reported company-wide financial amount for one fiscal year."""
+
+    metric: FinancialMetric
+    value: Decimal = Field(allow_inf_nan=False)
+    unit: Literal["USD"]
+    period_start: date
+    period_end: date
+    fiscal_year: int
+    fiscal_period: Literal["FY"]
+    evidence: Evidence
+
+
+class DataIssue(BaseModel):
+    component: Literal["instrument", "market", "financials"]
+    code: str
+    message: str
+    metric: FinancialMetric | None = None
+
+
+class CompanySnapshot(BaseModel):
+    """One acquisition result keyed by registrant and verified instrument."""
+
+    gathered_at: datetime
+    company: CompanyIdentity
+    listing: CompanyListing
+    instrument: InstrumentIdentity | None = None
+    instrument_verification: InstrumentVerification | None = None
+    closing_price: ClosingPrice | None = None
+    financial_facts: list[FinancialFact] = Field(default_factory=list)
+    issues: list[DataIssue] = Field(default_factory=list)
 
 
 # Contracts used by the placeholder agent workflow
