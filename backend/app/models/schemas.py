@@ -103,7 +103,9 @@ class InstrumentVerification(BaseModel):
     evidence: Evidence | None = None
 
 
-FinancialMetric = Literal["revenue", "net_income", "operating_income"]
+FinancialMetric = Literal[
+    "revenue", "net_income", "operating_income", "operating_cash_flow", "capital_expenditure"
+]
 
 
 class FinancialFact(BaseModel):
@@ -163,6 +165,8 @@ class FinancialIndicator(BaseModel):
         "net_debt",
         "debt_to_equity",
         "current_ratio",
+        "free_cash_flow",
+        "free_cash_flow_margin",
     ]
     value: Decimal | None = Field(allow_inf_nan=False)
     unit: Literal["%", "USD", "ratio"] = "%"
@@ -184,6 +188,7 @@ class FinancialIndicator(BaseModel):
             "operating_income_change",
             "total_debt",
             "net_debt",
+            "free_cash_flow",
         ):
             expected_unit = "USD"
         else:
@@ -216,6 +221,7 @@ class CompanySnapshot(BaseModel):
     closing_price: ClosingPrice | None = None
     financial_facts: list[FinancialFact] = Field(default_factory=list)
     financial_health: list[FinancialIndicator] = Field(default_factory=list)
+    cash_flow: list[FinancialIndicator] = Field(default_factory=list)
     issues: list[DataIssue] = Field(default_factory=list)
 
 

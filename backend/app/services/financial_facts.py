@@ -1,4 +1,4 @@
-"""Normalize USD income-statement facts from original SEC annual filings."""
+"""Normalize USD financial facts from original SEC annual filings."""
 
 from datetime import date
 from decimal import Decimal
@@ -21,6 +21,8 @@ CONCEPTS: dict[FinancialMetric, tuple[str, ...]] = {
     ),
     "net_income": ("NetIncomeLoss",),
     "operating_income": ("OperatingIncomeLoss",),
+    "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",),
+    "capital_expenditure": ("PaymentsToAcquirePropertyPlantAndEquipment",),
 }
 
 BALANCE_SHEET_CONCEPTS: dict[BalanceSheetMetric, str] = {
@@ -184,6 +186,16 @@ def normalize_annual_facts(
             )
             continue
         ((start, fiscal_year, value),) = amounts
+        if metric == "capital_expenditure" and value < 0:
+            issues.append(
+                DataIssue(
+                    component="financials",
+                    metric=metric,
+                    code="invalid_capex",
+                    message="Expected a nonnegative amount paid for property, plant and equipment.",
+                )
+            )
+            continue
         facts.append(
             FinancialFact(
                 metric=metric,
@@ -211,7 +223,10 @@ def normalize_annual_facts(
                 message="Financial metrics disagree on the fiscal period of the selected filing.",
             )
         )
-        facts.clear()
+        # A cash flow discrepancy must not discard compatible income statement facts.
+        income = [f for f in facts if f.metric in ("revenue", "net_income", "operating_income")]
+        if len({(f.period_start, f.fiscal_year) for f in income}) > 1:
+            facts = [f for f in facts if f not in income]
     return facts, issues
 
 

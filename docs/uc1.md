@@ -6,7 +6,7 @@ UC1 is the target investment-analysis use case. The user enters one value, a US-
 
 The CLI and FastAPI expose acquisition for eligible US-listed common stock. The listing must be confirmable from the latest original `10-K` under the [current eligibility rules](architecture.md#technical-decisions-and-trade-offs).
 
-- A name or ticker that resolves to one eligible listing returns the issuer, verified instrument and available sourced data. A complete snapshot includes a dated close and annual USD revenue, net income and operating income.
+- A name or ticker that resolves to one eligible listing returns the issuer, verified instrument and available sourced data. A complete snapshot includes a dated close and annual USD revenue, net income, operating income, operating cash flow and capital expenditure. It reports free cash flow and its margin where supported.
 - With Company Facts available, the snapshot also reports total debt, net debt, debt-to-equity and current ratio for the selected annual filing. Each indicator has its own availability status and supporting inputs.
 - An unknown listing returns a lookup error. An ambiguous name returns candidate listings so the caller can refine the input with a ticker.
 - A listing that fails eligibility checks returns an instrument issue. After eligibility is confirmed, a provider failure or missing fact is reported while available data is retained.

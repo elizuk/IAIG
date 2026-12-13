@@ -97,7 +97,7 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
     )
     assert price["evidence"]["url"].endswith("/AAPL/prev?adjusted=false")
     assert by_name["issues"] == []
-    # This income-only extract has no balances, but the filing date boundary is known.
+    # This annual extract has no balances, but the filing date boundary is known.
     assert len(by_name["financial_health"]) == 4
     for result in by_name["financial_health"]:
         assert result["period_end"] == "2024-09-28"
@@ -109,6 +109,8 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
         "revenue": "391035000000",
         "net_income": "93736000000",
         "operating_income": "123216000000",
+        "operating_cash_flow": "118254000000",
+        "capital_expenditure": "9447000000",
     }
     for fact in by_name["financial_facts"]:
         assert (fact["unit"], fact["period_start"], fact["period_end"], fact["fiscal_year"]) == (
@@ -174,7 +176,8 @@ def test_provider_failure_preserves_facts_and_cli_returns_partial_json(snapshot_
     assert cli.main(["AAPL"]) == 1
     snapshot = json.loads(capsys.readouterr().out)
     assert snapshot["closing_price"] is None
-    assert len(snapshot["financial_facts"]) == 3
+    assert len(snapshot["financial_facts"]) == 5
+    assert snapshot["cash_flow"][0]["value"] == "108807000000"
     assert snapshot["issues"][0]["code"] == "rate_limited"
 
 
@@ -188,6 +191,22 @@ def test_company_facts_cik_mismatch_preserves_price(snapshot_api):
     assert snapshot["financial_facts"] == []
     assert snapshot["issues"][0]["code"] == "company_facts_unavailable"
     assert snapshot["financial_health"] == []
+    assert snapshot["cash_flow"] == []
+
+
+def test_missing_capex_preserves_operating_cash_flow_in_cli(snapshot_api, capsys):
+    _, _, overrides = snapshot_api
+    payload = json.loads((FIXTURES / "sec-apple-company-facts.json").read_bytes())
+    del payload["facts"]["us-gaap"]["PaymentsToAcquirePropertyPlantAndEquipment"]
+    overrides["/api/xbrl/companyfacts/CIK0000320193.json"] = httpx.Response(200, json=payload)
+
+    assert cli.main(["AAPL"]) == 1
+    snapshot = json.loads(capsys.readouterr().out)
+    assert snapshot["issues"][0]["metric"] == "capital_expenditure"
+    fcf, margin = snapshot["cash_flow"]
+    assert fcf["inputs"][0]["metric"] == "operating_cash_flow"
+    assert fcf["inputs"][0]["value"] == "118254000000"
+    assert all(r["value"] is None and r["reason"] for r in (fcf, margin))
 
 
 def test_snapshot_health_reuses_one_sec_response(snapshot_api, capsys):

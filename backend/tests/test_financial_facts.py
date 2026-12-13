@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.models.schemas import BalanceSheetFact
-from app.services.financial_calculator import calculate_financial_health
+from app.services.financial_calculator import calculate_cash_flow, calculate_financial_health
 from app.services.financial_facts import normalize_annual_facts, normalize_balance_sheet_facts
 from app.tools.sec_edgar import FilingReference
 
@@ -35,7 +35,11 @@ def test_invalid_periods_and_units_are_not_substituted():
     operating = gaap["OperatingIncomeLoss"]["units"]["USD"]
     operating[0]["start"] = "2024-06-30"  # A quarter ending on the last day of the fiscal year.
     facts, issues = normalize_annual_facts(payload, FILING)
-    assert [fact.metric for fact in facts] == ["revenue"]
+    assert [fact.metric for fact in facts] == [
+        "revenue",
+        "operating_cash_flow",
+        "capital_expenditure",
+    ]
     assert {(issue.metric, issue.code) for issue in issues} == {
         ("net_income", "missing_fact"),
         ("operating_income", "missing_fact"),
@@ -52,7 +56,12 @@ def test_same_filing_identical_duplicates_collapse_but_conflicts_are_withheld():
     for concept in gaap.values():
         concept["units"]["USD"].reverse()
     facts, issues = normalize_annual_facts(payload, FILING)
-    assert [fact.metric for fact in facts] == ["revenue", "net_income"]
+    assert [fact.metric for fact in facts] == [
+        "revenue",
+        "net_income",
+        "operating_cash_flow",
+        "capital_expenditure",
+    ]
     assert issues[0].metric == "operating_income"
     assert issues[0].code == "conflicting_facts"
 
@@ -377,3 +386,118 @@ def test_incompatible_cash_only_blocks_net_debt(complete_balances, field, value)
     assert results[1].reason
     if field == "report_date":
         assert results[1].period_end is None
+
+
+def test_apple_cash_flow_from_original_annual_disclosures():
+    facts, issues = normalize_annual_facts(apple_payload(), FILING)
+    assert not issues
+    before = deepcopy(facts)
+    fcf, margin = calculate_cash_flow(facts, FILING.report_date)
+    assert facts == before
+    assert (fcf.metric, fcf.value, fcf.unit) == ("free_cash_flow", 108807000000, "USD")
+    assert margin.metric == "free_cash_flow_margin" and margin.unit == "%"
+    assert margin.value == Decimal(108807) * 100 / 391035
+    assert fcf.inputs == before[3:]
+    assert margin.inputs == before[3:] + [before[0]]
+    for result in (fcf, margin):
+        assert result.period_start == date(2023, 10, 1)
+        assert result.period_end == FILING.report_date
+        assert result.status == "available" and result.formula
+    for fact, tag in zip(
+        fcf.inputs,
+        [
+            "NetCashProvidedByUsedInOperatingActivities",
+            "PaymentsToAcquirePropertyPlantAndEquipment",
+        ],
+        strict=True,
+    ):
+        assert fact.evidence.locator.endswith("us-gaap:" + tag)
+        assert fact.evidence.accession_number == FILING.accession_number
+        assert fact.evidence.url == FILING.url
+
+
+@pytest.mark.parametrize(
+    "operating, capex, expected", [(-5, 2, -7), (1, 2, -1), (0, 0, 0), (5, 0, 5)]
+)
+def test_cash_flow_signs(operating, capex, expected):
+    payload = apple_payload()
+    gaap = payload["facts"]["us-gaap"]
+    gaap["NetCashProvidedByUsedInOperatingActivities"]["units"]["USD"][0]["val"] = operating
+    gaap["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"][0]["val"] = capex
+    facts, issues = normalize_annual_facts(payload, FILING)
+    assert not issues
+    fcf, margin = calculate_cash_flow(facts, FILING.report_date)
+    assert fcf.value == expected
+    assert margin.value == Decimal(expected) * 100 / 391035000000
+
+
+@pytest.mark.parametrize(
+    "problem, code",
+    [
+        ("missing", "missing_fact"),
+        ("quarter", "missing_fact"),
+        ("negative", "invalid_capex"),
+        ("conflict", "conflicting_facts"),
+        ("period", "conflicting_periods"),
+    ],
+)
+def test_bad_capex_preserves_other_facts(problem, code):
+    payload = apple_payload()
+    gaap = payload["facts"]["us-gaap"]
+    rows = gaap["PaymentsToAcquirePropertyPlantAndEquipment"]["units"]["USD"]
+    gaap["PaymentsToAcquireProductiveAssets"] = {"units": {"USD": [dict(rows[0], val=999)]}}
+    if problem == "missing":
+        rows.pop(0)  # Only later comparative disclosures remain.
+    elif problem == "quarter":
+        rows[0]["start"] = "2024-07-01"
+    elif problem == "negative":
+        rows[0]["val"] = -12
+    elif problem == "conflict":
+        rows.append(dict(rows[0], val=23))
+    else:
+        rows[0]["start"] = "2023-10-02"
+    facts, issues = normalize_annual_facts(payload, FILING)
+    assert [i.code for i in issues] == [code]
+    assert [f.metric for f in facts[:4]] == [
+        "revenue",
+        "net_income",
+        "operating_income",
+        "operating_cash_flow",
+    ]
+    assert all(r.value is None and r.reason for r in calculate_cash_flow(facts, FILING.report_date))
+
+
+@pytest.mark.parametrize(
+    "problem", ["missing", "zero", "negative", "period", "duplicate", "filing"]
+)
+def test_bad_revenue_only_blocks_fcf_margin(problem):
+    facts, _ = normalize_annual_facts(apple_payload(), FILING)
+    revenue = facts[0]
+    if problem == "missing":
+        facts.remove(revenue)
+    elif problem in ("zero", "negative"):
+        revenue.value = Decimal(0 if problem == "zero" else -1)
+    elif problem == "period":
+        revenue.fiscal_year -= 1
+    elif problem == "duplicate":
+        facts.append(revenue)
+    else:
+        revenue.evidence.accession_number = "other"
+    fcf, margin = calculate_cash_flow(facts, FILING.report_date)
+    assert fcf.value == 108807000000
+    assert margin.value is None and margin.reason
+
+
+@pytest.mark.parametrize("problem", ["missing", "duplicate", "filing", "unit"])
+def test_incompatible_operating_cash_flow(problem):
+    facts, _ = normalize_annual_facts(apple_payload(), FILING)
+    operating = next(f for f in facts if f.metric == "operating_cash_flow")
+    if problem == "missing":
+        facts.remove(operating)
+    elif problem == "duplicate":
+        facts.append(operating)
+    elif problem == "filing":
+        operating.evidence.filed_on = date(2025, 1, 1)
+    else:
+        operating.unit = "EUR"
+    assert all(r.value is None and r.reason for r in calculate_cash_flow(facts, FILING.report_date))

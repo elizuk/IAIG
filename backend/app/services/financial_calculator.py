@@ -1,4 +1,4 @@
-"""Profitability, annual changes and financial health from normalized SEC facts."""
+"""Deterministic indicators from normalized SEC facts."""
 
 from datetime import date
 from decimal import Context, DecimalException, localcontext
@@ -123,17 +123,21 @@ def _input_error(
     sales, earnings = revenue[0], income[0]
     if sales.value <= 0:
         return "Revenue must be positive."
-    if sales.unit != earnings.unit:
+    return _matching_annual_inputs_error(sales, earnings)
+
+
+def _matching_annual_inputs_error(first: FinancialFact, other: FinancialFact) -> str | None:
+    if first.unit != other.unit:
         return "Units differ."
     if (
-        sales.period_start >= sales.period_end
-        or sales.period_start != earnings.period_start
-        or sales.period_end != earnings.period_end
-        or sales.fiscal_year != earnings.fiscal_year
-        or sales.fiscal_period != earnings.fiscal_period
+        first.period_start >= first.period_end
+        or first.period_start != other.period_start
+        or first.period_end != other.period_end
+        or first.fiscal_year != other.fiscal_year
+        or first.fiscal_period != other.fiscal_period
     ):
         return "Invalid or inconsistent fiscal periods."
-    a, b = sales.evidence, earnings.evidence
+    a, b = first.evidence, other.evidence
     if (
         not (a.accession_number or "").strip()
         or a.accession_number != b.accession_number
@@ -167,6 +171,66 @@ def _annual_error(fact: FinancialFact, end: date) -> str | None:
 def _period_start(facts: list[FinancialFact], end: date) -> date | None:
     starts = {f.period_start for f in facts if f.period_end == end and f.period_start < end}
     return next(iter(starts)) if len(starts) == 1 else None
+
+
+def calculate_cash_flow(facts: list[FinancialFact], report_date: date) -> list[FinancialIndicator]:
+    """Calculate annual FCF and margin from one normalized reporting period."""
+    operating = [f for f in facts if f.metric == "operating_cash_flow"]
+    capex = [f for f in facts if f.metric == "capital_expenditure"]
+    revenue = [f for f in facts if f.metric == "revenue"]
+    inputs = operating + capex
+    if len(operating) != 1:
+        reason = "Missing or ambiguous operating cash flow."
+    elif len(capex) != 1:
+        reason = "Missing or ambiguous capital expenditure."
+    elif capex[0].value < 0:
+        reason = "Capital expenditure must be a nonnegative payment."
+    else:
+        reason = _annual_error(operating[0], report_date) or _matching_annual_inputs_error(
+            operating[0], capex[0]
+        )
+
+    fcf = None
+    if reason is None:
+        try:
+            with localcontext(Context(prec=28)):
+                fcf = operating[0].value - capex[0].value
+        except DecimalException:
+            reason = "Free cash flow exceeds decimal arithmetic limits."
+    amount = FinancialIndicator(
+        metric="free_cash_flow",
+        unit="USD",
+        formula="operating_cash_flow - capital_expenditure",
+        value=fcf,
+        period_start=_period_start(inputs or facts, report_date),
+        period_end=report_date,
+        inputs=inputs,
+        status="unavailable" if reason else "available",
+        reason=reason,
+    )
+
+    margin = None
+    reason = reason or _input_error(revenue, operating, "operating_cash_flow")
+    if reason is None:
+        try:
+            with localcontext(Context(prec=28)):
+                margin = fcf * 100 / revenue[0].value
+        except DecimalException:
+            reason = "Free cash flow margin exceeds decimal arithmetic limits."
+    return [
+        amount,
+        FinancialIndicator(
+            metric="free_cash_flow_margin",
+            unit="%",
+            formula="free_cash_flow / revenue * 100",
+            value=margin,
+            period_start=_period_start(inputs + revenue, report_date),
+            period_end=report_date,
+            inputs=inputs + revenue,
+            status="unavailable" if reason else "available",
+            reason=reason,
+        ),
+    ]
 
 
 def _margins(

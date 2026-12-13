@@ -22,7 +22,7 @@ flowchart TD
     Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
     Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
     Market --> Facts["SEC Company Facts by CIK"]
-    Facts -->|"Payload available"| Normalize["Normalize annual facts and calculate financial health for the selected 10-K"]
+    Facts -->|"Payload available"| Normalize["Normalize annual facts and calculate cash flow and financial health for the selected 10-K"]
     Facts -->|"Request or validation failed"| Output["Return snapshot with available data and issues"]
     Normalize --> Output
 ```
@@ -47,13 +47,17 @@ Failed verification retains catalog identity and available cover evidence with a
 
 ### Financial processing
 
-**Integrated acquisition** uses one Company Facts response for annual revenue, net income, operating income and the latest balance sheet. FastAPI and the CLI include financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
+**Integrated acquisition** uses one Company Facts response for income, cash flow and balance sheet data. FastAPI and the CLI include cash flow and financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
 
 Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
 
 #### Annual performance
 
-Annual facts span 350–380 days. The normalizer applies tag priority per metric and withholds the period if selected metrics disagree on fiscal dates or year. `select_annual_filings` keeps the supplied latest reporting date and up to two earlier distinct dates for that CIK. It uses supplied metadata without fetching archives. Identical references collapse. Competing originals leave an empty date with `ambiguous_filing`.
+Annual facts span 350–380 days. The normalizer flags mismatched periods and withholds income statement facts if they disagree among themselves. Cash flow inputs remain independently traceable. `select_annual_filings` keeps the supplied latest reporting date and up to two earlier distinct dates for that CIK. It uses supplied metadata without fetching archives. Identical references collapse. Competing originals leave an empty date with `ambiguous_filing`.
+
+For each year, `calculate_cash_flow(facts, report_date)` subtracts nonnegative PP&E payments (`PaymentsToAcquirePropertyPlantAndEquipment`) from signed operating cash flow (`NetCashProvidedByUsedInOperatingActivities`). Only these exact tags qualify. Negative payments are flagged, never inverted. Free cash flow may be negative. Its margin is 100 × free cash flow / positive revenue. Inputs must share a fiscal period, USD unit and filing.
+
+The latest snapshot returns both indicators in `cash_flow` when Company Facts is available. Missing or conflicting facts produce acquisition issues and a partial CLI result. Missing or nonpositive revenue leaves supported free cash flow intact. Historical normalization exposes the same inputs per date for separate calculation.
 
 `normalize_historical_facts` maps each date to facts and issues. `calculate_historical_performance(history)` returns results newest first. Each date has the two margins from `calculate_profitability(snapshot)`, followed by three changes against the next older date when present. Three dates yield 12 indicators.
 
@@ -93,7 +97,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Request and validate one unadjusted Massive daily close |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
-| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Snapshot financial health and standalone profitability and historical performance |
+| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Snapshot cash flow and financial health, standalone profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |

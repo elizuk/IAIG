@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app.models.schemas import DataIssue
-from app.services.financial_calculator import calculate_historical_performance
+from app.services.financial_calculator import calculate_cash_flow, calculate_historical_performance
 from app.services.financial_facts import (
     normalize_annual_facts,
     normalize_historical_facts,
@@ -35,7 +35,13 @@ FILINGS = [LATEST, PRIOR, OLDEST]
 
 def company_facts():
     concepts = {}
-    for tag, amount in [("Revenues", 500), ("NetIncomeLoss", 20), ("OperatingIncomeLoss", 30)]:
+    for tag, amount in [
+        ("Revenues", 500),
+        ("NetIncomeLoss", 20),
+        ("OperatingIncomeLoss", 30),
+        ("NetCashProvidedByUsedInOperatingActivities", 80),
+        ("PaymentsToAcquirePropertyPlantAndEquipment", 15),
+    ]:
         rows = []
         for filing in FILINGS:
             year = filing.report_date.year
@@ -84,7 +90,7 @@ def test_ambiguous_period_is_visible_and_never_replaced(disputed):
         facts, issues = history[disputed.report_date]
         assert not facts
         assert [issue.code for issue in issues] == ["ambiguous_filing"]
-        assert len(history[OLDEST.report_date][0]) == 3
+        assert len(history[OLDEST.report_date][0]) == 5
 
 
 def test_history_matches_single_period_and_preserves_original_evidence():
@@ -95,7 +101,17 @@ def test_history_matches_single_period_and_preserves_original_evidence():
         facts, issues = history[end]
         assert (facts, issues) == normalize_annual_facts(payload, filing)
         assert not issues
-        assert [f.metric for f in facts] == ["revenue", "net_income", "operating_income"]
+        assert [f.metric for f in facts] == [
+            "revenue",
+            "net_income",
+            "operating_income",
+            "operating_cash_flow",
+            "capital_expenditure",
+        ]
+        fcf, margin = calculate_cash_flow(facts, end)
+        assert fcf.value == 65
+        assert margin.value == Decimal(6500) / facts[0].value
+        assert all(f.evidence.accession_number == filing.accession_number for f in margin.inputs)
         assert facts[0].value == 500 + end.year - 2022
         for fact in facts:
             assert fact.unit == "USD" and fact.fiscal_period == "FY"
@@ -111,7 +127,7 @@ def test_missing_year_keeps_older_period_and_flags_gap():
     history = normalize_historical_facts(company_facts(), LATEST, [OLDEST])
     assert list(history) == [LATEST.report_date, OLDEST.report_date]
     facts, issues = history[OLDEST.report_date]
-    assert len(facts) == 3
+    assert len(facts) == 5
     assert [i.code for i in issues] == ["nonconsecutive_periods"]
 
 
@@ -133,10 +149,20 @@ def test_comparatives_and_amendments_cannot_fill_gaps_or_override_originals():
     history = normalize_historical_facts(payload, LATEST, FILINGS)
     assert history[LATEST.report_date][1] == []
     facts, issues = history[PRIOR.report_date]
-    assert [(f.metric, f.value) for f in facts] == [("revenue", 501), ("operating_income", 31)]
+    assert [(f.metric, f.value) for f in facts] == [
+        ("revenue", 501),
+        ("operating_income", 31),
+        ("operating_cash_flow", 81),
+        ("capital_expenditure", 16),
+    ]
     assert [(i.metric, i.code) for i in issues] == [("net_income", "missing_fact")]
     facts, issues = history[OLDEST.report_date]
-    assert [f.metric for f in facts] == ["revenue", "net_income"]
+    assert [f.metric for f in facts] == [
+        "revenue",
+        "net_income",
+        "operating_cash_flow",
+        "capital_expenditure",
+    ]
     assert [(i.metric, i.code) for i in issues] == [("operating_income", "conflicting_facts")]
 
 

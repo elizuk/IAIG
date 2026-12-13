@@ -12,7 +12,7 @@ from app.models.schemas import (
     InstrumentIdentity,
 )
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
-from app.services.financial_calculator import calculate_financial_health
+from app.services.financial_calculator import calculate_cash_flow, calculate_financial_health
 from app.services.financial_facts import normalize_annual_facts, normalize_balance_sheet_facts
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
 from app.tools.sec_edgar import SecCompanyFactsUnavailable, SecEdgarClient, SecFilingsUnavailable
@@ -180,6 +180,7 @@ class CompanySnapshotService:
         else:
             snapshot.financial_facts, issues = normalize_annual_facts(payload, filing)
             snapshot.issues.extend(issues)
+            snapshot.cash_flow = calculate_cash_flow(snapshot.financial_facts, filing.report_date)
             balances, limitations = normalize_balance_sheet_facts(payload, filing)
             snapshot.financial_health = calculate_financial_health(
                 balances, limitations, report_date=filing.report_date

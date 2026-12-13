@@ -168,11 +168,11 @@ Build a deterministic financial analysis layer.
 
 ### Phase 3.4 – Cash Flow
 
-- [ ] Normalize operating cash flow.
-- [ ] Normalize capital expenditure.
-- [ ] Calculate free cash flow.
-- [ ] Calculate free cash flow margin.
-- [ ] Test cash flow normalization and calculations.
+- [x] Normalize operating cash flow.
+- [x] Normalize capital expenditure.
+- [x] Calculate free cash flow.
+- [x] Calculate free cash flow margin.
+- [x] Test cash flow normalization and calculations.
 
 **Checkpoint:** Evaluate whether the company generates cash from its operations.
 
