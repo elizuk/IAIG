@@ -55,7 +55,11 @@ class CompanyCatalog:
             return self._listings, self._refresh_failed
 
     def matches(self, query: str) -> list[CompanyListing]:
-        """Prefer exact ticker matches, then exact names, then whole-word matches."""
+        """Return all listings at the best matching tier.
+
+        Try exact ticker, normalized exact name, then whole-word name match.
+        Keeping all matches lets the caller distinguish share classes.
+        """
         listings, refresh_failed = self._catalog()
         ticker = _ticker_key(query.strip())
         ticker_matches = [listing for listing in listings if _ticker_key(listing.ticker) == ticker]

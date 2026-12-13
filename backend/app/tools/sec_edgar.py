@@ -51,7 +51,11 @@ def verify_instrument_type(
     accession_number: str,
     filed_on: date | None = None,
 ) -> InstrumentVerification:
-    """Classify a ticker from SEC filing HTML already provided by the caller."""
+    """Classify a security title from filing HTML and retain its cover evidence.
+
+    The snapshot service also checks the returned incorporation jurisdiction
+    and exchange before treating the listing as eligible.
+    """
     symbol = ticker.strip().upper()
     rows: dict[str, dict[str, set[str]]] = {}
     jurisdiction_field = "dei:entityincorporationstatecountrycode"
@@ -68,6 +72,7 @@ def verify_instrument_type(
         if not value:
             continue
         if field == jurisdiction_field:
+            # Incorporation is issuer-level and can use a separate context.
             jurisdictions.add(value)
         else:
             # Collapse identical tags while preserving conflicting values for validation.
@@ -132,7 +137,11 @@ class SecEdgarClient:
         self.user_agent = user_agent if user_agent is not None else get_settings().sec_user_agent
 
     def get_company_facts(self, cik: str) -> dict:
-        """Fetch the raw Company Facts document for one registrant."""
+        """Fetch Company Facts for a ten-digit CIK and verify the response identity.
+
+        Keep the provider's nested facts and units intact for normalization.
+        Decode fractional values as Decimal to preserve precision.
+        """
         if not re.fullmatch(r"[0-9]{10}", cik):
             raise ValueError("An SEC CIK must contain exactly ten digits.")
 

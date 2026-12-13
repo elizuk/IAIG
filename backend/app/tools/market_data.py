@@ -21,12 +21,13 @@ class MarketDataUnavailable(RuntimeError):
 
 
 def _session_date(timestamp: int) -> date:
+    """Derive the New York trade date from Massive's bar-start milliseconds."""
     if type(timestamp) is not int or timestamp <= 0:
         raise ValueError("Expected a positive Unix timestamp in milliseconds.")
     new_york = ZoneInfo("America/New_York")
     bar_start = datetime.fromtimestamp(timestamp / 1000, tz=new_york)
     session = bar_start.date()
-    # Massive stamps overnight bars at 9 PM ET on the evening before the trade date.
+    # From the December 7, 2026 session, a 9 p.m. start belongs to the next trade date.
     if session >= date(2026, 12, 6) and bar_start.hour == 21:
         session += timedelta(days=1)
     now = datetime.now(new_york)
@@ -54,7 +55,11 @@ class MarketDataClient:
         ).strip()
 
     def get_previous_close(self, ticker: str) -> ClosingPrice | None:
-        """Fetch the previous session's close. Return None if the provider has no data."""
+        """Return Massive's unadjusted daily close for the listing ticker.
+
+        Return None for a valid empty response. Raise MarketDataUnavailable
+        for missing credentials, request failures or malformed data.
+        """
         symbol = ticker.strip().upper()
         if not self._api_key:
             raise MarketDataUnavailable("missing_api_key", "Massive API key is missing.")

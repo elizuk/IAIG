@@ -38,7 +38,8 @@ def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date,
         except (KeyError, TypeError, ValueError):
             continue
         value = Decimal(row["val"])
-        # Accept standard fiscal years, including 52- and 53-week years.
+        # A full-year span both accommodates 52/53-week calendars and
+        # excludes quarters ending on the annual reporting date.
         if 350 <= (filing.report_date - start).days <= 380 and value.is_finite():
             amounts.add((start, row["fy"], value))
     return amounts
@@ -47,12 +48,18 @@ def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date,
 def normalize_annual_facts(
     payload: dict, filing: FilingReference
 ) -> tuple[list[FinancialFact], list[DataIssue]]:
-    """Extract one fact per metric, anchored to the original 10-K and its period end."""
+    """Return annual USD facts and issues for the selected original 10-K.
+
+    Company Facts can repeat amounts in later filings. Filter by accession
+    and reporting end date to keep the value and fiscal year tied to the
+    same source. A conflicting amount for the selected tag is withheld.
+    """
     namespace = payload["facts"].get("us-gaap")
     concepts = namespace if isinstance(namespace, dict) else {}
     facts = []
     issues = []
     for metric, tags in CONCEPTS.items():
+        # Fall back to the next tag only when this one has no eligible rows.
         for tag in tags:
             amounts = _annual_amounts(concepts.get(tag), filing)
             if amounts:

@@ -55,12 +55,21 @@ class SnapshotLookupError(ValueError):
 
 
 class CompanySnapshotService:
+    """Share the same acquisition path between FastAPI and the CLI."""
+
     def __init__(self, catalog: CompanyCatalog, sec: SecEdgarClient, market: MarketDataClient) -> None:
         self._catalog = catalog
         self._sec = sec
         self._market = market
 
     def gather(self, query: str) -> CompanySnapshot:
+        """Resolve one listing and return its available data with any issues.
+
+        Invalid input, an unknown listing, or ambiguity raises
+        SnapshotLookupError. An unavailable catalog raises SecCatalogUnavailable.
+        Instrument verification gates both provider calls. After verification,
+        a failure in one provider leaves the other provider's data usable.
+        """
         query = query.strip()
         if not 1 <= len(query) <= 200:
             raise SnapshotLookupError("invalid_query", "Enter a company name or ticker of 1–200 characters.")
@@ -91,6 +100,7 @@ class CompanySnapshotService:
             return snapshot
 
         snapshot.instrument_verification = verification
+        # A confirmed cover title still needs issuer and exchange checks.
         jurisdiction = verification.incorporation_jurisdiction
         if verification.status == "unsupported" or (jurisdiction and jurisdiction.casefold() not in US_JURISDICTIONS):
             snapshot.issues.append(DataIssue(
