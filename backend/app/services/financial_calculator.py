@@ -1,9 +1,87 @@
-"""Profitability and year-over-year changes from normalized annual facts."""
+"""Profitability, annual changes and financial health from normalized SEC facts."""
 
 from datetime import date
 from decimal import Context, DecimalException, localcontext
 
-from app.models.schemas import CompanySnapshot, DataIssue, FinancialFact, FinancialIndicator
+from app.models.schemas import (
+    BalanceSheetFact, BalanceSheetMetric, CompanySnapshot, DataIssue, FinancialFact, FinancialIndicator,
+)
+
+
+def _balance_error(
+    inputs: list[BalanceSheetFact],
+    required: tuple[BalanceSheetMetric, ...],
+    limitations: dict[BalanceSheetMetric, str],
+) -> str | None:
+    for metric in required:
+        if metric in limitations:
+            return limitations[metric] or f"Unsupported {metric}."
+        count = sum(f.metric == metric for f in inputs)
+        if count != 1:
+            return f"Missing {metric}." if not count else f"Ambiguous {metric}."
+
+    first = inputs[0]
+    if first.fiscal_year is None or any(f.fiscal_year != first.fiscal_year for f in inputs):
+        return "Missing or inconsistent fiscal years."
+    if any(f.report_date != first.report_date or f.unit != "USD" for f in inputs):
+        return "Incompatible reporting dates or units."
+    source = first.evidence
+    if not (source.accession_number or "").strip() or source.filed_on is None:
+        return "Missing filing reference."
+    if any(
+        f.evidence.accession_number != source.accession_number
+        or f.evidence.filed_on != source.filed_on
+        or f.evidence.url != source.url
+        for f in inputs
+    ):
+        return "Inconsistent filing references."
+    return None
+
+
+def calculate_financial_health(
+    facts: list[BalanceSheetFact], limitations: dict[BalanceSheetMetric, str],
+) -> list[FinancialIndicator]:
+    """Consume both outputs of normalize_balance_sheet_facts for one annual filing."""
+    debt = ("short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent")
+    results = []
+    for metric, required, formula, unit in (
+        ("total_debt", debt, " + ".join(debt), "USD"),
+        ("net_debt", debt + ("cash_and_cash_equivalents",), "total_debt - cash_and_cash_equivalents", "USD"),
+        ("debt_to_equity", debt + ("shareholders_equity",), "total_debt / shareholders_equity", "ratio"),
+        ("current_ratio", ("current_assets", "current_liabilities"), "current_assets / current_liabilities", "ratio"),
+    ):
+        inputs = [f for name in required for f in facts if f.metric == name]
+        dates = {f.report_date for f in inputs or facts}
+        reason = _balance_error(inputs, required, limitations)
+        value = None
+        if reason is None and unit == "ratio" and inputs[-1].value <= 0:
+            reason = f"{required[-1]} must be positive."
+        if reason is None:
+            try:
+                with localcontext(Context(prec=28)):
+                    if metric == "current_ratio":
+                        value = inputs[0].value / inputs[1].value
+                    else:
+                        total = sum(f.value for f in inputs if f.metric in debt)
+                        if metric == "net_debt":
+                            value = total - inputs[-1].value
+                        elif metric == "debt_to_equity":
+                            value = total / inputs[-1].value
+                        else:
+                            value = total
+            except DecimalException:
+                reason = "Balance calculation exceeds decimal arithmetic limits."
+        results.append(FinancialIndicator(
+            metric=metric,
+            value=value,
+            unit=unit,
+            period_end=next(iter(dates)) if len(dates) == 1 else None,
+            formula=formula,
+            inputs=inputs,
+            status="unavailable" if reason else "available",
+            reason=reason,
+        ))
+    return results
 
 
 def _input_error(revenue: list[FinancialFact], income: list[FinancialFact], name: str) -> str | None:

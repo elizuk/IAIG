@@ -144,9 +144,9 @@ Build a deterministic financial analysis layer.
 - [x] Normalize shareholders' equity.
 - [x] Normalize cash and cash equivalents.
 - [x] Normalize interest-bearing debt.
-- [ ] Calculate total debt and net debt where supported.
-- [ ] Calculate selected leverage and liquidity indicators.
-- [ ] Test balance sheet normalization and calculations.
+- [x] Calculate total debt and net debt where supported.
+- [x] Calculate selected leverage and liquidity indicators.
+- [x] Test balance sheet normalization and calculations.
 
 **Checkpoint:** Provide reliable indicators of financial health and indebtedness.
 

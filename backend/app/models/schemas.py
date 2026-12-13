@@ -149,21 +149,27 @@ class FinancialIndicator(BaseModel):
     metric: Literal[
         "net_profit_margin", "operating_margin", "revenue_growth_yoy",
         "net_income_change", "operating_income_change",
+        "total_debt", "net_debt", "debt_to_equity", "current_ratio",
     ]
     value: Decimal | None = Field(allow_inf_nan=False)
-    unit: Literal["%", "USD"] = "%"
+    unit: Literal["%", "USD", "ratio"] = "%"
     period_start: date | None = None
     period_end: date | None = None
     comparison_period_start: date | None = None
     comparison_period_end: date | None = None
     formula: str
-    inputs: list[FinancialFact]
+    inputs: list[FinancialFact | BalanceSheetFact]
     status: Literal["available", "unavailable"]
     reason: str | None = None
 
     @model_validator(mode="after")
     def validate_result(self) -> "FinancialIndicator":
-        expected_unit = "USD" if self.metric in ("net_income_change", "operating_income_change") else "%"
+        if self.metric in ("debt_to_equity", "current_ratio"):
+            expected_unit = "ratio"
+        elif self.metric in ("net_income_change", "operating_income_change", "total_debt", "net_debt"):
+            expected_unit = "USD"
+        else:
+            expected_unit = "%"
         if self.unit != expected_unit:
             raise ValueError(f"{self.metric} requires {expected_unit}")
         if self.status == "available":
