@@ -13,8 +13,11 @@ from app.services.financial_facts import normalize_annual_facts, normalize_balan
 from app.tools.sec_edgar import FilingReference
 
 FILING = FilingReference(
-    cik="0000320193", form="10-K", accession_number="0000320193-24-000123",
-    filed_on="2024-11-01", report_date="2024-09-28",
+    cik="0000320193",
+    form="10-K",
+    accession_number="0000320193-24-000123",
+    filed_on="2024-11-01",
+    report_date="2024-09-28",
     url="https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm",
 )
 
@@ -34,7 +37,8 @@ def test_invalid_periods_and_units_are_not_substituted():
     facts, issues = normalize_annual_facts(payload, FILING)
     assert [fact.metric for fact in facts] == ["revenue"]
     assert {(issue.metric, issue.code) for issue in issues} == {
-        ("net_income", "missing_fact"), ("operating_income", "missing_fact"),
+        ("net_income", "missing_fact"),
+        ("operating_income", "missing_fact"),
     }
 
 
@@ -93,8 +97,13 @@ def test_ineligible_rows_and_duplicates_do_not_change_balances(balance_sheet):
     original = rows[0]
     rows.append(original.copy())
     for change in [
-        {"start": "2023-10-01"}, {"form": "10-Q"}, {"fp": "Q4"}, {"form": "10-K/A"},
-        {"end": "2023-09-30"}, {"filed": "2024-11-02"}, {"accn": "other"},
+        {"start": "2023-10-01"},
+        {"form": "10-Q"},
+        {"fp": "Q4"},
+        {"form": "10-K/A"},
+        {"end": "2023-09-30"},
+        {"filed": "2024-11-02"},
+        {"accn": "other"},
         {"accn": "later", "filed": "2025-11-01", "fy": 2025},
     ]:
         rows.append(dict(original, val=42, **change))
@@ -116,7 +125,10 @@ def test_partial_balance_sheet_and_unknown_year(balance_sheet):
     facts, issues = normalize_balance_sheet_facts(balance_sheet, FILING)
     by_name = {f.metric: f for f in facts}
     assert set(issues) == {
-        "total_assets", "total_liabilities", "short_term_borrowings", "long_term_debt_current",
+        "total_assets",
+        "total_liabilities",
+        "short_term_borrowings",
+        "long_term_debt_current",
     }
     assert not by_name.keys() & issues.keys()
     assert "Conflicting" in issues["total_liabilities"]
@@ -125,13 +137,19 @@ def test_partial_balance_sheet_and_unknown_year(balance_sheet):
     assert by_name["long_term_debt_noncurrent"].value == 85750000000
 
 
-@pytest.mark.parametrize("tag, metric", [
-    ("Assets", "total_assets"), ("AssetsCurrent", "current_assets"),
-    ("Liabilities", "total_liabilities"), ("LiabilitiesCurrent", "current_liabilities"),
-    ("CashAndCashEquivalentsAtCarryingValue", "cash_and_cash_equivalents"),
-    ("CommercialPaper", "commercial_paper"), ("LongTermDebtCurrent", "long_term_debt_current"),
-    ("LongTermDebtNoncurrent", "long_term_debt_noncurrent"),
-])
+@pytest.mark.parametrize(
+    "tag, metric",
+    [
+        ("Assets", "total_assets"),
+        ("AssetsCurrent", "current_assets"),
+        ("Liabilities", "total_liabilities"),
+        ("LiabilitiesCurrent", "current_liabilities"),
+        ("CashAndCashEquivalentsAtCarryingValue", "cash_and_cash_equivalents"),
+        ("CommercialPaper", "commercial_paper"),
+        ("LongTermDebtCurrent", "long_term_debt_current"),
+        ("LongTermDebtNoncurrent", "long_term_debt_noncurrent"),
+    ],
+)
 def test_negative_balance_withheld(balance_sheet, tag, metric):
     balance_sheet["facts"]["us-gaap"][tag]["units"]["USD"][0]["val"] = -1
     facts, issues = normalize_balance_sheet_facts(balance_sheet, FILING)
@@ -144,7 +162,11 @@ def test_synthetic_short_term_aggregate_and_lease_exclusions(balance_sheet):
     paper = concepts["CommercialPaper"]["units"]["USD"][0]
     short = dict(paper, val=12000000000)
     concepts["ShortTermBorrowings"] = {"units": {"USD": [short]}}
-    for tag in ("OperatingLeaseLiabilityCurrent", "FinanceLeaseLiability", "LongTermDebtAndFinanceLeaseObligationsCurrent"):
+    for tag in (
+        "OperatingLeaseLiabilityCurrent",
+        "FinanceLeaseLiability",
+        "LongTermDebtAndFinanceLeaseObligationsCurrent",
+    ):
         concepts[tag] = {"units": {"USD": [dict(paper, val=123)]}}
     facts, issues = normalize_balance_sheet_facts(balance_sheet, FILING)
     assert not issues and len(facts) == 10
@@ -189,9 +211,14 @@ def complete_balances(balance_sheet):
     concepts = balance_sheet["facts"]["us-gaap"]
     concepts["ShortTermBorrowings"] = deepcopy(concepts["CommercialPaper"])
     for tag, amount in {
-        "ShortTermBorrowings": 20, "CommercialPaper": 10, "LongTermDebtCurrent": 30,
-        "LongTermDebtNoncurrent": 50, "CashAndCashEquivalentsAtCarryingValue": 125,
-        "StockholdersEquity": 80, "AssetsCurrent": 150, "LiabilitiesCurrent": 100,
+        "ShortTermBorrowings": 20,
+        "CommercialPaper": 10,
+        "LongTermDebtCurrent": 30,
+        "LongTermDebtNoncurrent": 50,
+        "CashAndCashEquivalentsAtCarryingValue": 125,
+        "StockholdersEquity": 80,
+        "AssetsCurrent": 150,
+        "LiabilitiesCurrent": 100,
     }.items():
         concepts[tag]["units"]["USD"][0]["val"] = amount
     facts, issues = normalize_balance_sheet_facts(balance_sheet, FILING)
@@ -213,16 +240,27 @@ def test_health_values_sources_and_no_double_counting(complete_balances):
     before = deepcopy(complete_balances)
     results = calculate_financial_health(*complete_balances)
     assert complete_balances == before
-    assert [r.metric for r in results] == ["total_debt", "net_debt", "debt_to_equity", "current_ratio"]
+    assert [r.metric for r in results] == [
+        "total_debt",
+        "net_debt",
+        "debt_to_equity",
+        "current_ratio",
+    ]
     assert [r.value for r in results] == [100, -25, Decimal("1.25"), Decimal("1.5")]
     assert [r.unit for r in results] == ["USD", "USD", "ratio", "ratio"]
     by_name = {f.metric: f for f in before[0]}
     debt = ["short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent"]
     assert results[0].formula == " + ".join(debt)
-    for result, names in zip(results, [
-        debt, debt + ["cash_and_cash_equivalents"], debt + ["shareholders_equity"],
-        ["current_assets", "current_liabilities"],
-    ], strict=True):
+    for result, names in zip(
+        results,
+        [
+            debt,
+            debt + ["cash_and_cash_equivalents"],
+            debt + ["shareholders_equity"],
+            ["current_assets", "current_liabilities"],
+        ],
+        strict=True,
+    ):
         assert result.inputs == [by_name[name] for name in names]
         assert result.status == "available" and result.reason is None
         assert result.period_end == FILING.report_date and result.period_start is None
@@ -231,15 +269,24 @@ def test_health_values_sources_and_no_double_counting(complete_balances):
 
 def test_explicit_zero_debt(complete_balances):
     for fact in complete_balances[0]:
-        if fact.metric in ("short_term_borrowings", "commercial_paper", "long_term_debt_current", "long_term_debt_noncurrent"):
+        if fact.metric in (
+            "short_term_borrowings",
+            "commercial_paper",
+            "long_term_debt_current",
+            "long_term_debt_noncurrent",
+        ):
             fact.value = Decimal(0)
     assert [r.value for r in calculate_financial_health(*complete_balances)][:3] == [0, -125, 0]
 
 
-@pytest.mark.parametrize("name, amount, index", [
-    ("shareholders_equity", 0, 2), ("shareholders_equity", -1, 2),
-    ("current_liabilities", 0, 3),
-])
+@pytest.mark.parametrize(
+    "name, amount, index",
+    [
+        ("shareholders_equity", 0, 2),
+        ("shareholders_equity", -1, 2),
+        ("current_liabilities", 0, 3),
+    ],
+)
 def test_nonpositive_denominator_only_blocks_its_ratio(complete_balances, name, amount, index):
     next(f for f in complete_balances[0] if f.metric == name).value = Decimal(amount)
     results = calculate_financial_health(*complete_balances)
@@ -273,11 +320,19 @@ def test_debt_requires_unambiguous_components(complete_balances, problem):
     assert results[-1].value == Decimal("1.5")
 
 
-@pytest.mark.parametrize("field, value", [
-    ("report_date", date(2023, 9, 30)), ("fiscal_year", 2023), ("fiscal_year", None),
-    ("unit", "EUR"), ("filed_on", date(2024, 11, 2)), ("accession_number", None),
-    ("accession_number", "another"), ("url", "https://example.org/other.htm"),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("report_date", date(2023, 9, 30)),
+        ("fiscal_year", 2023),
+        ("fiscal_year", None),
+        ("unit", "EUR"),
+        ("filed_on", date(2024, 11, 2)),
+        ("accession_number", None),
+        ("accession_number", "another"),
+        ("url", "https://example.org/other.htm"),
+    ],
+)
 def test_incompatible_cash_only_blocks_net_debt(complete_balances, field, value):
     cash = next(f for f in complete_balances[0] if f.metric == "cash_and_cash_equivalents")
     target = cash.evidence if field in {"filed_on", "accession_number", "url"} else cash

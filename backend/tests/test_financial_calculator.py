@@ -15,8 +15,11 @@ from app.tools.sec_edgar import FilingReference
 @pytest.fixture
 def snapshot():
     filing = FilingReference(
-        cik="0000320193", form="10-K", accession_number="0000320193-24-000123",
-        filed_on="2024-11-01", report_date="2024-09-28",
+        cik="0000320193",
+        form="10-K",
+        accession_number="0000320193-24-000123",
+        filed_on="2024-11-01",
+        report_date="2024-09-28",
         url="https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/aapl-20240928.htm",
     )
     path = Path(__file__).parent / "fixtures" / "sec-apple-company-facts.json"
@@ -93,17 +96,20 @@ def test_requires_unique_inputs(snapshot, metric, case):
             assert result == previous
 
 
-@pytest.mark.parametrize("field, value", [
-    ("period_start", date(2023, 10, 2)),
-    ("period_end", date(2024, 9, 29)),
-    ("fiscal_year", 2023),
-    ("unit", "EUR"),
-    ("accession_number", None),
-    ("accession_number", "0000320193-24-000124"),
-    ("filed_on", date(2024, 11, 2)),
-    ("filed_on", None),
-    ("url", "https://example.org/other.htm"),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("period_start", date(2023, 10, 2)),
+        ("period_end", date(2024, 9, 29)),
+        ("fiscal_year", 2023),
+        ("unit", "EUR"),
+        ("accession_number", None),
+        ("accession_number", "0000320193-24-000124"),
+        ("filed_on", date(2024, 11, 2)),
+        ("filed_on", None),
+        ("url", "https://example.org/other.htm"),
+    ],
+)
 def test_incompatible_net_income(snapshot, field, value):
     fact = next(f for f in snapshot.financial_facts if f.metric == "net_income")
     target = fact.evidence if field in {"accession_number", "filed_on", "url"} else fact

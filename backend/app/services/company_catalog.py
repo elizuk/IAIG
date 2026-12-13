@@ -10,7 +10,17 @@ from app.tools.sec_edgar import SecCatalogUnavailable, SecEdgarClient
 
 CATALOG_REFRESH_SECONDS = 24 * 60 * 60
 CATALOG_RETRY_SECONDS = 60
-COMPANY_SUFFIXES = {"co", "corp", "corporation", "inc", "incorporated", "llc", "ltd", "limited", "plc"}
+COMPANY_SUFFIXES = {
+    "co",
+    "corp",
+    "corporation",
+    "inc",
+    "incorporated",
+    "llc",
+    "ltd",
+    "limited",
+    "plc",
+}
 
 
 def _name_key(name: str) -> str:

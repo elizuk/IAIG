@@ -6,9 +6,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.database.connection import database_status
-from app.models.schemas import CompanyListing, CompanySnapshot, DependencyStatus, HealthResponse, StatusResponse
+from app.models.schemas import (
+    CompanyListing,
+    CompanySnapshot,
+    DependencyStatus,
+    HealthResponse,
+    StatusResponse,
+)
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
-from app.services.company_snapshot import CompanySnapshotService, SnapshotLookupError, get_company_snapshot_service
+from app.services.company_snapshot import (
+    CompanySnapshotService,
+    SnapshotLookupError,
+    get_company_snapshot_service,
+)
 from app.tools.sec_edgar import SecCatalogUnavailable
 
 router = APIRouter()
@@ -30,7 +40,9 @@ def resolve_company(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if not matches:
-        raise HTTPException(status_code=404, detail="No exchange listing matched in the SEC catalog.")
+        raise HTTPException(
+            status_code=404, detail="No exchange listing matched in the SEC catalog."
+        )
     if len(matches) > 1:
         # A company can have multiple listed instruments. Let the caller choose the ticker.
         raise HTTPException(
@@ -52,7 +64,9 @@ def company_snapshot(
     try:
         return service.gather(query)
     except SnapshotLookupError as exc:
-        status_code = {"invalid_query": 422, "unknown_listing": 404, "ambiguous_listing": 409}[exc.code]
+        status_code = {"invalid_query": 422, "unknown_listing": 404, "ambiguous_listing": 409}[
+            exc.code
+        ]
         detail = {"code": exc.code, "message": str(exc)}
         if exc.matches:
             detail["matches"] = [match.model_dump() for match in exc.matches]

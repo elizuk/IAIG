@@ -42,7 +42,9 @@ def snapshot_api(monkeypatch):
         return httpx.Response(200, content=(FIXTURES / name).read_bytes())
 
     sec = SecEdgarClient(user_agent="UC1 test admin@example.com")
-    service = CompanySnapshotService(CompanyCatalog(sec), sec, MarketDataClient(api_key="fixture-key"))
+    service = CompanySnapshotService(
+        CompanyCatalog(sec), sec, MarketDataClient(api_key="fixture-key")
+    )
     monkeypatch.setitem(app.dependency_overrides, get_company_snapshot_service, lambda: service)
     monkeypatch.setattr(cli, "get_company_snapshot_service", lambda: service)
     with httpx.Client(transport=httpx.MockTransport(provider)) as http, TestClient(app) as api:
@@ -50,14 +52,17 @@ def snapshot_api(monkeypatch):
         yield api, calls, overrides
 
 
-@pytest.mark.parametrize("cover_exchange", [
-    "The Nasdaq Stock Market LLC",
-    "The Nasdaq Global Select Market",
-    "The Nasdaq Global Market",
-    "The Nasdaq Capital Market",
-    "Nasdaq Global Select Market",
-    "NASDAQ STOCK MARKET, LLC",
-])
+@pytest.mark.parametrize(
+    "cover_exchange",
+    [
+        "The Nasdaq Stock Market LLC",
+        "The Nasdaq Global Select Market",
+        "The Nasdaq Global Market",
+        "The Nasdaq Capital Market",
+        "Nasdaq Global Select Market",
+        "NASDAQ STOCK MARKET, LLC",
+    ],
+)
 def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_exchange):
     api, calls, overrides = snapshot_api
     cover = (FIXTURES / "sec-apple-cover.html").read_text(encoding="utf-8")
@@ -75,12 +80,19 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
         assert snapshot.pop("gathered_at")
     assert by_name == by_ticker == console
     assert by_name["company"]["cik"] == "0000320193"
-    assert by_name["instrument"] == {"ticker": "AAPL", "exchange": "Nasdaq", "instrument_type": "common_stock"}
+    assert by_name["instrument"] == {
+        "ticker": "AAPL",
+        "exchange": "Nasdaq",
+        "instrument_type": "common_stock",
+    }
     assert by_name["instrument_verification"]["incorporation_jurisdiction"] == "California"
     assert by_name["instrument_verification"]["exchange"] == cover_exchange
     price = by_name["closing_price"]
     assert (price["ticker"], price["close"], price["currency"], price["session_date"]) == (
-        "AAPL", "352.27", "USD", "2026-12-09",
+        "AAPL",
+        "352.27",
+        "USD",
+        "2026-12-09",
     )
     assert price["evidence"]["url"].endswith("/AAPL/prev?adjusted=false")
     assert by_name["issues"] == []
@@ -93,35 +105,47 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
     }
     for fact in by_name["financial_facts"]:
         assert (fact["unit"], fact["period_start"], fact["period_end"], fact["fiscal_year"]) == (
-            "USD", "2023-10-01", "2024-09-28", 2024,
+            "USD",
+            "2023-10-01",
+            "2024-09-28",
+            2024,
         )
         assert fact["evidence"]["accession_number"] == "0000320193-24-000123"
         assert fact["evidence"]["filed_on"] == "2024-11-01"
         assert fact["evidence"]["url"] == f"https://www.sec.gov{APPLE_FILING}"
 
 
-@pytest.mark.parametrize(("query", "status", "code"), [
-    ("NoSuchTicker", 404, "unknown_listing"),
-    ("Alphabet", 409, "ambiguous_listing"),
-])
+@pytest.mark.parametrize(
+    ("query", "status", "code"),
+    [
+        ("NoSuchTicker", 404, "unknown_listing"),
+        ("Alphabet", 409, "ambiguous_listing"),
+    ],
+)
 def test_lookup_requires_one_listing(snapshot_api, query, status, code):
     api, calls, _ = snapshot_api
     response = api.get("/api/v1/companies/snapshot", params={"query": query})
     assert response.status_code == status
     assert response.json()["detail"]["code"] == code
     if status == 409:
-        assert {match["ticker"] for match in response.json()["detail"]["matches"]} == {"GOOG", "GOOGL"}
+        assert {match["ticker"] for match in response.json()["detail"]["matches"]} == {
+            "GOOG",
+            "GOOGL",
+        }
     assert calls == ["/files/company_tickers_exchange.json"]
 
 
-@pytest.mark.parametrize(("original", "replacement", "code"), [
-    ("California", "British Columbia", "unsupported_instrument"),
-    ("Common Stock", "Warrants to buy Common Stock", "unsupported_instrument"),
-    ("The Nasdaq Stock Market LLC", "NYSE", "unconfirmed_instrument"),
-    ("The Nasdaq Stock Market LLC", "Nasdaq BX", "unconfirmed_instrument"),
-    ("The Nasdaq Stock Market LLC", "Nasdaq Stockholm", "unconfirmed_instrument"),
-    ("California", "", "unconfirmed_instrument"),
-])
+@pytest.mark.parametrize(
+    ("original", "replacement", "code"),
+    [
+        ("California", "British Columbia", "unsupported_instrument"),
+        ("Common Stock", "Warrants to buy Common Stock", "unsupported_instrument"),
+        ("The Nasdaq Stock Market LLC", "NYSE", "unconfirmed_instrument"),
+        ("The Nasdaq Stock Market LLC", "Nasdaq BX", "unconfirmed_instrument"),
+        ("The Nasdaq Stock Market LLC", "Nasdaq Stockholm", "unconfirmed_instrument"),
+        ("California", "", "unconfirmed_instrument"),
+    ],
+)
 def test_unverified_instrument_has_no_price_or_facts(snapshot_api, original, replacement, code):
     api, calls, overrides = snapshot_api
     cover = (FIXTURES / "sec-apple-cover.html").read_text()
@@ -130,7 +154,11 @@ def test_unverified_instrument_has_no_price_or_facts(snapshot_api, original, rep
     assert snapshot["instrument"] is None
     assert snapshot["closing_price"] is None and snapshot["financial_facts"] == []
     assert snapshot["issues"][0]["code"] == code
-    assert calls == ["/files/company_tickers_exchange.json", "/submissions/CIK0000320193.json", APPLE_FILING]
+    assert calls == [
+        "/files/company_tickers_exchange.json",
+        "/submissions/CIK0000320193.json",
+        APPLE_FILING,
+    ]
 
 
 def test_provider_failure_preserves_facts_and_cli_returns_partial_json(snapshot_api, capsys):
@@ -145,7 +173,9 @@ def test_provider_failure_preserves_facts_and_cli_returns_partial_json(snapshot_
 
 def test_company_facts_cik_mismatch_preserves_price(snapshot_api):
     api, _, overrides = snapshot_api
-    overrides["/api/xbrl/companyfacts/CIK0000320193.json"] = httpx.Response(200, json={"cik": 1, "facts": {}})
+    overrides["/api/xbrl/companyfacts/CIK0000320193.json"] = httpx.Response(
+        200, json={"cik": 1, "facts": {}}
+    )
     snapshot = api.get("/api/v1/companies/snapshot", params={"query": "AAPL"}).json()
     assert snapshot["closing_price"]["ticker"] == "AAPL"
     assert snapshot["financial_facts"] == []

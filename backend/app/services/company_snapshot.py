@@ -20,12 +20,16 @@ US_JURISDICTIONS = set(
     "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV "
     "NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".lower().split()
 ) | set(
-    ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|"
-     "Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|"
-     "Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|"
-     "New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|"
-     "Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|"
-     "West Virginia|Wisconsin|Wyoming").lower().split("|")
+    (
+        "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|District of Columbia|"
+        "Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|"
+        "Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|"
+        "New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|"
+        "Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|"
+        "West Virginia|Wisconsin|Wyoming"
+    )
+    .lower()
+    .split("|")
 )
 
 EXCHANGE_NAMES = {
@@ -53,9 +57,7 @@ def _exchange_key(exchange: str) -> str:
 class SnapshotLookupError(ValueError):
     """The input did not resolve to exactly one usable catalog entry."""
 
-    def __init__(
-        self, code: str, message: str, matches: tuple[CompanyListing, ...] = ()
-    ) -> None:
+    def __init__(self, code: str, message: str, matches: tuple[CompanyListing, ...] = ()) -> None:
         super().__init__(message)
         self.code = code
         self.matches = matches
@@ -64,7 +66,9 @@ class SnapshotLookupError(ValueError):
 class CompanySnapshotService:
     """Share the same acquisition path between FastAPI and the CLI."""
 
-    def __init__(self, catalog: CompanyCatalog, sec: SecEdgarClient, market: MarketDataClient) -> None:
+    def __init__(
+        self, catalog: CompanyCatalog, sec: SecEdgarClient, market: MarketDataClient
+    ) -> None:
         self._catalog = catalog
         self._sec = sec
         self._market = market
@@ -79,13 +83,19 @@ class CompanySnapshotService:
         """
         query = query.strip()
         if not 1 <= len(query) <= 200:
-            raise SnapshotLookupError("invalid_query", "Enter a company name or ticker of 1–200 characters.")
+            raise SnapshotLookupError(
+                "invalid_query", "Enter a company name or ticker of 1–200 characters."
+            )
         matches = self._catalog.matches(query)
         if not matches:
-            raise SnapshotLookupError("unknown_listing", "No exchange listing matched in the SEC catalog.")
+            raise SnapshotLookupError(
+                "unknown_listing", "No exchange listing matched in the SEC catalog."
+            )
         if len(matches) > 1:
             raise SnapshotLookupError(
-                "ambiguous_listing", "Multiple exchange listings match. Enter a ticker.", tuple(matches[:10])
+                "ambiguous_listing",
+                "Multiple exchange listings match. Enter a ticker.",
+                tuple(matches[:10]),
             )
 
         listing = matches[0]
@@ -97,32 +107,48 @@ class CompanySnapshotService:
         try:
             filing = self._sec.get_latest_10k(listing.cik)
             if filing is None:
-                snapshot.issues.append(DataIssue(
-                    component="instrument", code="no_annual_filing", message="No original 10-K was found."
-                ))
+                snapshot.issues.append(
+                    DataIssue(
+                        component="instrument",
+                        code="no_annual_filing",
+                        message="No original 10-K was found.",
+                    )
+                )
                 return snapshot
             verification = self._sec.verify_filing_instrument(filing, ticker=listing.ticker)
         except SecFilingsUnavailable as exc:
-            snapshot.issues.append(DataIssue(component="instrument", code="filing_unavailable", message=str(exc)))
+            snapshot.issues.append(
+                DataIssue(component="instrument", code="filing_unavailable", message=str(exc))
+            )
             return snapshot
 
         snapshot.instrument_verification = verification
         # A confirmed cover title still needs issuer and exchange checks.
         jurisdiction = verification.incorporation_jurisdiction
-        if verification.status == "unsupported" or (jurisdiction and jurisdiction.casefold() not in US_JURISDICTIONS):
-            snapshot.issues.append(DataIssue(
-                component="instrument", code="unsupported_instrument",
-                message="UC1 requires common stock of a company incorporated in a US state or DC.",
-            ))
+        if verification.status == "unsupported" or (
+            jurisdiction and jurisdiction.casefold() not in US_JURISDICTIONS
+        ):
+            snapshot.issues.append(
+                DataIssue(
+                    component="instrument",
+                    code="unsupported_instrument",
+                    message="UC1 requires common stock of a company incorporated in a US state or DC.",
+                )
+            )
             return snapshot
         if (
-            verification.status != "confirmed" or not jurisdiction or not verification.exchange
+            verification.status != "confirmed"
+            or not jurisdiction
+            or not verification.exchange
             or _exchange_key(verification.exchange) != _exchange_key(listing.exchange)
         ):
-            snapshot.issues.append(DataIssue(
-                component="instrument", code="unconfirmed_instrument",
-                message="The 10-K did not confirm common stock, US incorporation and the catalog exchange.",
-            ))
+            snapshot.issues.append(
+                DataIssue(
+                    component="instrument",
+                    code="unconfirmed_instrument",
+                    message="The 10-K did not confirm common stock, US incorporation and the catalog exchange.",
+                )
+            )
             return snapshot
 
         snapshot.instrument = InstrumentIdentity(
@@ -134,14 +160,22 @@ class CompanySnapshotService:
             snapshot.issues.append(DataIssue(component="market", code=exc.code, message=str(exc)))
         else:
             if snapshot.closing_price is None:
-                snapshot.issues.append(DataIssue(
-                    component="market", code="no_price", message="Massive returned no closing price for this ticker."
-                ))
+                snapshot.issues.append(
+                    DataIssue(
+                        component="market",
+                        code="no_price",
+                        message="Massive returned no closing price for this ticker.",
+                    )
+                )
 
         try:
             payload = self._sec.get_company_facts(listing.cik)
         except SecCompanyFactsUnavailable as exc:
-            snapshot.issues.append(DataIssue(component="financials", code="company_facts_unavailable", message=str(exc)))
+            snapshot.issues.append(
+                DataIssue(
+                    component="financials", code="company_facts_unavailable", message=str(exc)
+                )
+            )
         else:
             snapshot.financial_facts, issues = normalize_annual_facts(payload, filing)
             snapshot.issues.extend(issues)

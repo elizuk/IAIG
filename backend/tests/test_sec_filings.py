@@ -43,6 +43,5 @@ def test_get_latest_10k_selects_the_most_recent_annual_filing(monkeypatch):
     assert filing.filed_on == date(2026, 11, 3)
     assert filing.report_date == date(2026, 9, 26)
     assert str(filing.url) == (
-        "https://www.sec.gov/Archives/edgar/data/"
-        "320193/000032019326000026/aapl-20260926.htm"
+        "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
     )

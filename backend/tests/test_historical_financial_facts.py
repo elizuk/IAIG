@@ -18,8 +18,11 @@ from app.tools.sec_edgar import FilingReference
 
 def annual(year):
     return FilingReference(
-        cik="0000000001", form="10-K", accession_number=f"0000000001-{year % 100}-000001",
-        report_date=date(year, 12, 31), filed_on=date(year + 1, 2, 1),
+        cik="0000000001",
+        form="10-K",
+        accession_number=f"0000000001-{year % 100}-000001",
+        report_date=date(year, 12, 31),
+        filed_on=date(year + 1, 2, 1),
         url=f"https://example.org/{year}.htm",
     )
 
@@ -36,11 +39,18 @@ def company_facts():
         rows = []
         for filing in FILINGS:
             year = filing.report_date.year
-            rows.append(dict(
-                start=f"{year}-01-01", end=str(filing.report_date), fy=year,
-                fp="FY", form="10-K", accn=filing.accession_number,
-                filed=str(filing.filed_on), val=amount + year - 2022,
-            ))
+            rows.append(
+                dict(
+                    start=f"{year}-01-01",
+                    end=str(filing.report_date),
+                    fy=year,
+                    fp="FY",
+                    form="10-K",
+                    accn=filing.accession_number,
+                    filed=str(filing.filed_on),
+                    val=amount + year - 2022,
+                )
+            )
         concepts[tag] = {"units": {"USD": rows}}
     return {"facts": {"us-gaap": concepts}}
 
@@ -48,7 +58,11 @@ def company_facts():
 def test_selection_preserves_anchor_filters_and_limits_periods():
     # The SEC parser already excludes amendments. Simulate an unvalidated extra form.
     candidates = [
-        annual(2021), annual(2025), OLDEST, PRIOR, PRIOR.model_copy(),
+        annual(2021),
+        annual(2025),
+        OLDEST,
+        PRIOR,
+        PRIOR.model_copy(),
         PRIOR.model_copy(update={"form": "10-Q"}),
         PRIOR.model_copy(update={"form": "10-K/A"}),
         PRIOR.model_copy(update={"cik": "0000000002"}),
@@ -109,7 +123,9 @@ def test_comparatives_and_amendments_cannot_fill_gaps_or_override_originals():
         original = rows[1]
         if tag == "NetIncomeLoss":
             rows.remove(original)
-        rows.append(dict(original, accn=LATEST.accession_number, filed=str(LATEST.filed_on), val=999))
+        rows.append(
+            dict(original, accn=LATEST.accession_number, filed=str(LATEST.filed_on), val=999)
+        )
         rows.append(dict(original, form="10-K/A", val=888))
     operating = concepts["OperatingIncomeLoss"]["units"]["USD"]
     operating.append(dict(operating[2], val=777))
@@ -183,10 +199,16 @@ def assert_unavailable(results):
     assert all(r.status == "unavailable" and r.value is None and r.reason for r in results)
 
 
-@pytest.mark.parametrize("current, previous, expected", [
-    (100, 0, None), (100, -1, None), (-1, 100, None), (0, 100, -100),
-    (4, 3, Decimal(100) / 3),
-])
+@pytest.mark.parametrize(
+    "current, previous, expected",
+    [
+        (100, 0, None),
+        (100, -1, None),
+        (-1, 100, None),
+        (0, 100, -100),
+        (4, 3, Decimal(100) / 3),
+    ],
+)
 def test_growth_bases_do_not_affect_income_changes(history, current, previous, expected):
     history[LATEST.report_date][0][0].value = Decimal(current)
     history[PRIOR.report_date][0][0].value = Decimal(previous)
@@ -218,12 +240,15 @@ def test_net_income_problem_is_local_to_dependent_results(history, problem):
     assert [i for i, r in enumerate(results) if r.status == "unavailable"] == [3, 5, 8]
 
 
-@pytest.mark.parametrize("field, value", [
-    ("fiscal_year", 2025),
-    ("period_start", date(2024, 1, 2)),
-    ("period_end", date(2024, 12, 30)),
-    ("period_start", date(2024, 10, 1)),
-])
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("fiscal_year", 2025),
+        ("period_start", date(2024, 1, 2)),
+        ("period_end", date(2024, 12, 30)),
+        ("period_start", date(2024, 10, 1)),
+    ],
+)
 def test_comparison_checks_each_metrics_dates(history, field, value):
     setattr(history[LATEST.report_date][0][0], field, value)
     results = calculate_historical_performance(history)
@@ -232,9 +257,9 @@ def test_comparison_checks_each_metrics_dates(history, field, value):
 
 
 def test_gap_issue_only_blocks_pair_with_newer_year(history):
-    history[PRIOR.report_date][1].append(DataIssue(
-        component="financials", code="nonconsecutive_periods", message="Period gap."
-    ))
+    history[PRIOR.report_date][1].append(
+        DataIssue(component="financials", code="nonconsecutive_periods", message="Period gap.")
+    )
     results = calculate_historical_performance(history)
     assert_unavailable(results[2:5])
     assert [r.value for r in results[5:10]] == [-10, 20, -50, -10, 60]

@@ -4,12 +4,21 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.schemas import (
-    BalanceSheetFact, BalanceSheetMetric, DataIssue, Evidence, FinancialFact, FinancialMetric,
+    BalanceSheetFact,
+    BalanceSheetMetric,
+    DataIssue,
+    Evidence,
+    FinancialFact,
+    FinancialMetric,
 )
 from app.tools.sec_edgar import FilingReference
 
 CONCEPTS: dict[FinancialMetric, tuple[str, ...]] = {
-    "revenue": ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"),
+    "revenue": (
+        "Revenues",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "SalesRevenueNet",
+    ),
     "net_income": ("NetIncomeLoss",),
     "operating_income": ("OperatingIncomeLoss",),
 }
@@ -77,20 +86,22 @@ def normalize_balance_sheet_facts(
         if value < 0 and metric != "shareholders_equity":
             issues[metric] = f"Invalid negative balance for {tag}."
             continue
-        facts.append(BalanceSheetFact(
-            metric=metric,
-            value=value,
-            unit="USD",
-            report_date=filing.report_date,
-            fiscal_year=year,
-            evidence=Evidence(
-                source="SEC EDGAR Company Facts",
-                url=filing.url,
-                accession_number=filing.accession_number,
-                filed_on=filing.filed_on,
-                locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
-            ),
-        ))
+        facts.append(
+            BalanceSheetFact(
+                metric=metric,
+                value=value,
+                unit="USD",
+                report_date=filing.report_date,
+                fiscal_year=year,
+                evidence=Evidence(
+                    source="SEC EDGAR Company Facts",
+                    url=filing.url,
+                    accession_number=filing.accession_number,
+                    filed_on=filing.filed_on,
+                    locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
+                ),
+            )
+        )
 
     balances = {fact.metric: fact for fact in facts}
     paper = balances.get("commercial_paper")
@@ -98,7 +109,9 @@ def normalize_balance_sheet_facts(
     if paper and short and paper.value > short.value:
         issues["short_term_borrowings"] = "Commercial paper exceeds reported short-term borrowings."
     debt_metrics: tuple[BalanceSheetMetric, ...] = (
-        "short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent",
+        "short_term_borrowings",
+        "long_term_debt_current",
+        "long_term_debt_noncurrent",
     )
     years = {f.fiscal_year for f in facts if f.metric in debt_metrics and f.fiscal_year is not None}
     for key in debt_metrics:
@@ -131,7 +144,7 @@ def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date,
             continue
         try:
             start = date.fromisoformat(row["start"])
-        except (KeyError, TypeError, ValueError):
+        except KeyError, TypeError, ValueError:
             continue
         value = Decimal(row["val"])
         # A full-year span both accommodates 52/53-week calendars and
@@ -161,37 +174,43 @@ def normalize_annual_facts(
             if amounts:
                 break
         if len(amounts) != 1:
-            issues.append(DataIssue(
-                component="financials",
-                metric=metric,
-                code="conflicting_facts" if amounts else "missing_fact",
-                message="Expected one distinct USD amount for the selected annual filing.",
-            ))
+            issues.append(
+                DataIssue(
+                    component="financials",
+                    metric=metric,
+                    code="conflicting_facts" if amounts else "missing_fact",
+                    message="Expected one distinct USD amount for the selected annual filing.",
+                )
+            )
             continue
         ((start, fiscal_year, value),) = amounts
-        facts.append(FinancialFact(
-            metric=metric,
-            value=value,
-            unit="USD",
-            period_start=start,
-            period_end=filing.report_date,
-            fiscal_year=fiscal_year,
-            fiscal_period="FY",
-            evidence=Evidence(
-                source="SEC EDGAR Company Facts",
-                url=filing.url,
-                accession_number=filing.accession_number,
-                filed_on=filing.filed_on,
-                locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
-            ),
-        ))
+        facts.append(
+            FinancialFact(
+                metric=metric,
+                value=value,
+                unit="USD",
+                period_start=start,
+                period_end=filing.report_date,
+                fiscal_year=fiscal_year,
+                fiscal_period="FY",
+                evidence=Evidence(
+                    source="SEC EDGAR Company Facts",
+                    url=filing.url,
+                    accession_number=filing.accession_number,
+                    filed_on=filing.filed_on,
+                    locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
+                ),
+            )
+        )
 
     if len({(fact.period_start, fact.fiscal_year) for fact in facts}) > 1:
-        issues.append(DataIssue(
-            component="financials",
-            code="conflicting_periods",
-            message="Financial metrics disagree on the fiscal period of the selected filing.",
-        ))
+        issues.append(
+            DataIssue(
+                component="financials",
+                code="conflicting_periods",
+                message="Financial metrics disagree on the fiscal period of the selected filing.",
+            )
+        )
         facts.clear()
     return facts, issues
 
@@ -229,11 +248,13 @@ def normalize_historical_facts(
     for end, filing in select_annual_filings(latest, filings).items():
         if filing is None:
             facts = []
-            issues = [DataIssue(
-                component="financials",
-                code="ambiguous_filing",
-                message="Multiple distinct original 10-K references for this reporting date.",
-            )]
+            issues = [
+                DataIssue(
+                    component="financials",
+                    code="ambiguous_filing",
+                    message="Multiple distinct original 10-K references for this reporting date.",
+                )
+            ]
         else:
             facts, issues = normalize_annual_facts(payload, filing)
 
@@ -245,11 +266,13 @@ def normalize_historical_facts(
             if facts and newer_facts:
                 consecutive = consecutive and newer_facts[0].fiscal_year == facts[0].fiscal_year + 1
             if not consecutive:
-                issues.append(DataIssue(
-                    component="financials",
-                    code="nonconsecutive_periods",
-                    message=f"Periods ending {end} and {newer_end} are not consecutive fiscal years.",
-                ))
+                issues.append(
+                    DataIssue(
+                        component="financials",
+                        code="nonconsecutive_periods",
+                        message=f"Periods ending {end} and {newer_end} are not consecutive fiscal years.",
+                    )
+                )
         history[end] = facts, issues
         newer_end = end
     return history

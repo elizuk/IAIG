@@ -120,9 +120,16 @@ class FinancialFact(BaseModel):
 
 
 BalanceSheetMetric = Literal[
-    "total_assets", "current_assets", "total_liabilities", "current_liabilities",
-    "shareholders_equity", "cash_and_cash_equivalents", "short_term_borrowings",
-    "commercial_paper", "long_term_debt_current", "long_term_debt_noncurrent",
+    "total_assets",
+    "current_assets",
+    "total_liabilities",
+    "current_liabilities",
+    "shareholders_equity",
+    "cash_and_cash_equivalents",
+    "short_term_borrowings",
+    "commercial_paper",
+    "long_term_debt_current",
+    "long_term_debt_noncurrent",
 ]
 
 
@@ -147,9 +154,15 @@ class FinancialIndicator(BaseModel):
     """One financial result with the reported facts considered for it."""
 
     metric: Literal[
-        "net_profit_margin", "operating_margin", "revenue_growth_yoy",
-        "net_income_change", "operating_income_change",
-        "total_debt", "net_debt", "debt_to_equity", "current_ratio",
+        "net_profit_margin",
+        "operating_margin",
+        "revenue_growth_yoy",
+        "net_income_change",
+        "operating_income_change",
+        "total_debt",
+        "net_debt",
+        "debt_to_equity",
+        "current_ratio",
     ]
     value: Decimal | None = Field(allow_inf_nan=False)
     unit: Literal["%", "USD", "ratio"] = "%"
@@ -166,7 +179,12 @@ class FinancialIndicator(BaseModel):
     def validate_result(self) -> "FinancialIndicator":
         if self.metric in ("debt_to_equity", "current_ratio"):
             expected_unit = "ratio"
-        elif self.metric in ("net_income_change", "operating_income_change", "total_debt", "net_debt"):
+        elif self.metric in (
+            "net_income_change",
+            "operating_income_change",
+            "total_debt",
+            "net_debt",
+        ):
             expected_unit = "USD"
         else:
             expected_unit = "%"

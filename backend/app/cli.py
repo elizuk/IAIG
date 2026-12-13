@@ -14,11 +14,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         snapshot = get_company_snapshot_service().gather(args.query)
     except SnapshotLookupError as exc:
-        print(json.dumps({
-            "error": exc.code,
-            "message": str(exc),
-            "matches": [match.model_dump() for match in exc.matches],
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "error": exc.code,
+                    "message": str(exc),
+                    "matches": [match.model_dump() for match in exc.matches],
+                },
+                indent=2,
+            )
+        )
         return 2
     except SecCatalogUnavailable as exc:
         print(json.dumps({"error": "catalog_unavailable", "message": str(exc)}, indent=2))

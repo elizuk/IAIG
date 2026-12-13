@@ -4,7 +4,12 @@ from datetime import date
 from decimal import Context, DecimalException, localcontext
 
 from app.models.schemas import (
-    BalanceSheetFact, BalanceSheetMetric, CompanySnapshot, DataIssue, FinancialFact, FinancialIndicator,
+    BalanceSheetFact,
+    BalanceSheetMetric,
+    CompanySnapshot,
+    DataIssue,
+    FinancialFact,
+    FinancialIndicator,
 )
 
 
@@ -39,16 +44,32 @@ def _balance_error(
 
 
 def calculate_financial_health(
-    facts: list[BalanceSheetFact], limitations: dict[BalanceSheetMetric, str],
+    facts: list[BalanceSheetFact],
+    limitations: dict[BalanceSheetMetric, str],
 ) -> list[FinancialIndicator]:
     """Consume both outputs of normalize_balance_sheet_facts for one annual filing."""
     debt = ("short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent")
     results = []
     for metric, required, formula, unit in (
         ("total_debt", debt, " + ".join(debt), "USD"),
-        ("net_debt", debt + ("cash_and_cash_equivalents",), "total_debt - cash_and_cash_equivalents", "USD"),
-        ("debt_to_equity", debt + ("shareholders_equity",), "total_debt / shareholders_equity", "ratio"),
-        ("current_ratio", ("current_assets", "current_liabilities"), "current_assets / current_liabilities", "ratio"),
+        (
+            "net_debt",
+            debt + ("cash_and_cash_equivalents",),
+            "total_debt - cash_and_cash_equivalents",
+            "USD",
+        ),
+        (
+            "debt_to_equity",
+            debt + ("shareholders_equity",),
+            "total_debt / shareholders_equity",
+            "ratio",
+        ),
+        (
+            "current_ratio",
+            ("current_assets", "current_liabilities"),
+            "current_assets / current_liabilities",
+            "ratio",
+        ),
     ):
         inputs = [f for name in required for f in facts if f.metric == name]
         dates = {f.report_date for f in inputs or facts}
@@ -71,20 +92,24 @@ def calculate_financial_health(
                             value = total
             except DecimalException:
                 reason = "Balance calculation exceeds decimal arithmetic limits."
-        results.append(FinancialIndicator(
-            metric=metric,
-            value=value,
-            unit=unit,
-            period_end=next(iter(dates)) if len(dates) == 1 else None,
-            formula=formula,
-            inputs=inputs,
-            status="unavailable" if reason else "available",
-            reason=reason,
-        ))
+        results.append(
+            FinancialIndicator(
+                metric=metric,
+                value=value,
+                unit=unit,
+                period_end=next(iter(dates)) if len(dates) == 1 else None,
+                formula=formula,
+                inputs=inputs,
+                status="unavailable" if reason else "available",
+                reason=reason,
+            )
+        )
     return results
 
 
-def _input_error(revenue: list[FinancialFact], income: list[FinancialFact], name: str) -> str | None:
+def _input_error(
+    revenue: list[FinancialFact], income: list[FinancialFact], name: str
+) -> str | None:
     for metric, facts in (("revenue", revenue), (name, income)):
         if not facts:
             return f"Missing {metric}."
@@ -140,10 +165,15 @@ def _period_start(facts: list[FinancialFact], end: date) -> date | None:
     return next(iter(starts)) if len(starts) == 1 else None
 
 
-def _margins(facts: list[FinancialFact], report_date: date | None = None) -> list[FinancialIndicator]:
+def _margins(
+    facts: list[FinancialFact], report_date: date | None = None
+) -> list[FinancialIndicator]:
     revenue = [f for f in facts if f.metric == "revenue"]
     results = []
-    for metric, name in (("net_profit_margin", "net_income"), ("operating_margin", "operating_income")):
+    for metric, name in (
+        ("net_profit_margin", "net_income"),
+        ("operating_margin", "operating_income"),
+    ):
         income = [f for f in facts if f.metric == name]
         inputs = income + revenue
         reason = _input_error(revenue, income, name)
@@ -165,22 +195,27 @@ def _margins(facts: list[FinancialFact], report_date: date | None = None) -> lis
             except DecimalException:
                 reason = "Margin exceeds decimal arithmetic limits."
 
-        results.append(FinancialIndicator(
-            metric=metric,
-            value=value,
-            period_start=start,
-            period_end=end,
-            formula=f"{name} / revenue * 100",
-            inputs=inputs,
-            status="unavailable" if reason else "available",
-            reason=reason,
-        ))
+        results.append(
+            FinancialIndicator(
+                metric=metric,
+                value=value,
+                period_start=start,
+                period_end=end,
+                formula=f"{name} / revenue * 100",
+                inputs=inputs,
+                status="unavailable" if reason else "available",
+                reason=reason,
+            )
+        )
     return results
 
 
 def _comparison_error(
-    current: list[FinancialFact], previous: list[FinancialFact],
-    end: date, prior_end: date, name: str,
+    current: list[FinancialFact],
+    previous: list[FinancialFact],
+    end: date,
+    prior_end: date,
+    name: str,
 ) -> str | None:
     for candidates, period in ((current, end), (previous, prior_end)):
         if len(candidates) != 1:
@@ -237,17 +272,19 @@ def calculate_historical_performance(
                 except DecimalException:
                     reason = "Change exceeds decimal arithmetic limits."
 
-            results.append(FinancialIndicator(
-                metric=metric,
-                value=value,
-                unit="%" if growth else "USD",
-                period_start=_period_start(current or facts, end),
-                period_end=end,
-                comparison_period_start=_period_start(previous or prior_facts, prior_end),
-                comparison_period_end=prior_end,
-                formula=f"({formula}) / previous_revenue * 100" if growth else formula,
-                inputs=current + previous,
-                status="unavailable" if reason else "available",
-                reason=reason,
-            ))
+            results.append(
+                FinancialIndicator(
+                    metric=metric,
+                    value=value,
+                    unit="%" if growth else "USD",
+                    period_start=_period_start(current or facts, end),
+                    period_end=end,
+                    comparison_period_start=_period_start(previous or prior_facts, prior_end),
+                    comparison_period_end=prior_end,
+                    formula=f"({formula}) / previous_revenue * 100" if growth else formula,
+                    inputs=current + previous,
+                    status="unavailable" if reason else "available",
+                    reason=reason,
+                )
+            )
     return results
