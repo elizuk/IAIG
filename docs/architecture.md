@@ -1,80 +1,92 @@
 # Architecture
 
-Investment Assistant is a modular monolith prepared for a hackathon MVP. Business logic lives in one backend application. Docker Compose runs that application next to a Streamlit UI and a Qdrant database.
+## Current architecture
 
-## Modular monolith
+IAIG is a modular monolith. FastAPI owns business logic and provider access, so the HTTP and console entry points share acquisition behavior. Compose publishes the backend on port 8000, Streamlit on 8501 and Qdrant on loopback port 6333. Streamlit calls only `GET /health` over HTTP. The CLI calls the acquisition service directly in its own process.
 
-The backend is one Python process. Agents, the LangGraph workflow, the RAG pipeline, HTTP routes, and SQLAlchemy sessions are modules in that process. They share configuration and can share database sessions later. There is no per-agent service, queue, or separate API.
+FastAPI initializes SQLite on startup, including the `AnalysisHistory` table. SQLite runs inside the backend process. Compose waits for Qdrant's health check before starting the backend. The backend does not open a Qdrant connection during startup or acquisition. `GET /api/v1/status` runs a SQLite connectivity check and reports whether the Qdrant, LLM, embedding and market-data settings are present.
 
-Three containers are enough for the MVP:
+### Company acquisition workflow
 
-| Container | Image | Responsibility |
-| --- | --- | --- |
-| `backend` | Built from `backend/Dockerfile` (`python:3.14-slim`) | HTTP API, agent workflow, RAG clients, SQLite |
-| `frontend` | Built from `frontend/Dockerfile` (`python:3.14-slim`) | User interface only |
-| `qdrant` | `qdrant/qdrant:v1.20.2` | Persistent vector storage |
+```mermaid
+flowchart TD
+    Resolve["GET /api/v1/companies/resolve"] --> Catalog["CompanyCatalog · SEC listings"]
+    API["GET /api/v1/companies/snapshot"] --> Service["CompanySnapshotService"]
+    CLI["python -m app.cli"] --> Service
+    Service --> Catalog
+    Catalog --> Match{"Exactly one listing?"}
+    Match -->|"No or catalog unavailable"| Error["Lookup error"]
+    Match -->|"Yes · resolve endpoint"| Listing["CompanyListing"]
+    Match -->|"Yes · snapshot"| Verify["SEC submissions and latest original 10-K cover"]
+    Verify --> Eligible{"Common stock, matching exchange and US incorporation confirmed?"}
+    Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
+    Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
+    Market --> Facts["SEC Company Facts by CIK"]
+    Facts -->|"Payload available"| Normalize["Normalize annual USD facts for selected 10-K"]
+    Facts -->|"Request or validation failed"| Output["Return snapshot with available data and issues"]
+    Normalize --> Output
+```
 
-The frontend does not import backend code. It learns about the API only through HTTP.
+The market and financial requests run sequentially after verification. A handled market error still leads to the Company Facts request. If Company Facts cannot be fetched, the service skips normalization and returns the price, if available, with a financial-data issue.
 
-## Frontend and backend
+### Module responsibility map
 
-Compose sets `BACKEND_URL=http://backend:8000` on the frontend. The Streamlit app calls `GET /health` on that URL and shows whether the API is available. Later screens will use the same base URL for analysis requests.
-
-The API listens on `0.0.0.0:8000` inside the container and is published on the host as port 8000. Current routes:
-
-- `GET /health` returns `{"status": "ok"}` when the process is up.
-- `GET /api/v1/status` reports the environment and whether SQLite, Qdrant, the LLM, embeddings, and market data are configured. It checks SQLite locally. It does not call Qdrant or an external API.
-
-Startup creates the SQLite file. Missing provider keys do not stop the process.
-
-## Backend and Qdrant
-
-Compose sets `QDRANT_URL=http://qdrant:6333` on the backend. The retriever in `backend/app/rag/retriever.py` reads that URL. Search is still a placeholder, so application startup does not open a Qdrant connection.
-
-The backend waits until the Qdrant healthcheck passes, then starts. Qdrant data is stored on the `qdrant_data` volume at `/qdrant/storage`. Host access for local development is published only on `127.0.0.1:6333`.
-
-## LangGraph orchestration
-
-`backend/app/workflows/investment_workflow.py` is the workflow entry point. Five agents are ordinary Python classes:
-
-| Module | Responsibility in the workflow |
+| Module | Responsibility today |
 | --- | --- |
-| `fundamental_agent` | Company filings and financial statements |
-| `market_agent` | Price, volume, and market context |
-| `risk_agent` | Downside scenarios and other material risks |
-| `reviewer_agent` | Consistency across the three findings |
-| `decision_agent` | Recommendation from the completed review |
+| [`app/main.py`](../backend/app/main.py), [`app/config.py`](../backend/app/config.py) | FastAPI entry point, SQLite startup/shutdown and environment settings |
+| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors |
+| [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
+| [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
+| [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
+| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Request and validate one unadjusted Massive daily close |
+| [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Select, normalize and deduplicate facts for the chosen filing in Python |
+| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
+| [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
+| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | Interfaces and placeholders for completions, embeddings, ingestion and retrieval |
+| [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
-Fundamental, market, and risk analysis share one workflow state and run in parallel. The reviewer runs after all three have written their findings. The decision agent runs last. Each agent accepts an `AnalysisRequest` and returns its own finding model. The current bodies return placeholders and do not call a model or an external data source.
+### Data contracts
 
-`backend/app/services/llm_provider.py` defines the completion interface those agents can use later. An empty `LLM_PROVIDER` yields a provider that refuses completions. A configured name is accepted, and the adapter for an external API or a local runtime such as Ollama is still to be added.
+| Model | Contract |
+| --- | --- |
+| `CompanyListing`, `CompanyIdentity` | A listing links a name, ticker and exchange to the issuer's SEC Central Index Key (CIK), stored as a ten-digit string with leading zeros. The company identity holds the name and CIK for issuer-level requests. The lookup route returns the listing. |
+| `FilingReference`, `InstrumentVerification` | The SEC client exposes form, accession number (the submission identifier), filing date, reporting date and primary document URL. The cover parser returns a classification with any title, exchange, incorporation jurisdiction and cover evidence it could establish. |
+| `InstrumentIdentity` | A ticker, exchange and `common_stock` type appear only after the acquisition service accepts the cover evidence. The parser's `confirmed` status describes the title classification. The service also checks the exchange and incorporation. |
+| `ClosingPrice` | The normalized quote contains the listing ticker, positive finite decimal close, USD currency, New York session date and provider evidence. The source URL identifies the endpoint and omits the key. |
+| `FinancialFact` | A reported revenue, net income or operating income amount. The model carries USD, fiscal start and end dates, fiscal year, `FY` and filing evidence. The normalizer takes the raw SEC payload and the selected `FilingReference`. |
+| `Evidence` | Source name and URL, with optional accession number, filing date and locator. SEC financial facts point to Item 8 and the selected XBRL tag. |
+| `CompanySnapshot`, `DataIssue` | The snapshot carries gathering time in UTC, the company and listing, optional instrument verification, instrument and price, a list of financial facts, and a list of issues. Each issue identifies its component, code and message, with an optional financial metric. |
 
-## SQLite persistence
+Dates serialize as ISO dates and decimal amounts serialize as JSON strings. The session date, reporting period, filing date and gathering time refer to different events.
 
-SQLAlchemy opens a SQLite file at `DATABASE_PATH`. In Compose that path is `/data/investments.db` on the `backend_data` volume. Local runs default to `data/investments.db` under the working directory.
+### Errors and partial results
 
-`backend/app/database/connection.py` creates the engine, the session factory, and tables. `AnalysisHistory` in `backend/app/database/models.py` is the example table for a later analysis record (`subject`, `summary`, `created_at`). The workflow does not write rows yet.
+The lookup endpoint returns a catalog listing on success. The snapshot endpoint and CLI also check eligibility and obtain provider data.
 
-Session handling stays the same if the database URL changes. `build_database_url()` passes a `postgresql://` or `postgresql+psycopg://` value through and continues to build a SQLite URL for a filesystem path.
+| Condition | HTTP behavior | CLI behavior |
+| --- | --- | --- |
+| Invalid input, no match or multiple matches | `422`, `404` or `409` respectively. A multiple-match result includes up to ten candidate listings. | Exit `2`. Lookup failures are JSON. Argument parsing errors print usage. |
+| Catalog unavailable | `503` | JSON error and exit `1` |
+| One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
+| Snapshot complete | `200` with empty `issues` | Snapshot JSON and exit `0` |
 
-## RAG and external data
+When verification fails or the instrument is unsupported, the response retains the catalog identity and any verification result. It leaves the instrument and closing price null and the financial facts empty. After successful verification, an empty Massive result adds `no_price`, and a typed provider failure adds its own market issue. SEC Company Facts request failures add `company_facts_unavailable`. Missing or conflicting values are withheld, and a disagreement on the fiscal period across selected metrics clears the normalized facts.
 
-RAG is part of the backend package:
+### Technical decisions and trade-offs
 
-- `rag/pipeline.py` will chunk source documents.
-- `rag/embeddings.py` selects an embedding provider from `EMBEDDING_PROVIDER` and `EMBEDDING_MODEL`. No model is loaded yet.
-- `rag/retriever.py` will query the `documents` collection in Qdrant.
+| Current choice | Rationale and limitations |
+| --- | --- |
+| Resolve through the SEC catalog, preferring exact ticker, then normalized exact name, then whole-word match. | The catalog relates each symbol to an issuer CIK. Returning candidate listings lets the caller select the share class when a name is ambiguous. A process-local cache avoids repeated catalog requests. It refreshes on demand after 24 hours, or after a 60-second cooldown following a failure. A failed refresh allows matches from the last successful copy, while a miss reports catalog unavailability. |
+| Confirm eligibility from the latest original `10-K` in SEC recent submissions. Require a common-stock title, matching ticker and exchange, and incorporation in a US state or DC. | The catalog alone does not establish security type or domicile. Exchange matching recognizes spelling variants of the Nasdaq Stock Market and its US listing tiers. Other venues such as Nasdaq BX and Nasdaq Stockholm remain distinct. The cover-page check can leave new or renamed listings, unfamiliar exchange names and missing or ambiguous tags unconfirmed. |
+| Fetch raw Company Facts by CIK and normalize separately in Python. Use USD observations for the selected original filing, its reporting end date and a 350–380 day span between start and end. | The accession ties the value to its source and keeps later comparative observations from changing the selected filing's figures. The normalizer merges identical observations and withholds conflicts. It uses standard US-GAAP tags in priority order, so missing tags, custom tags, transition years, amendments and other currencies can leave gaps. |
+| Request a Massive daily aggregate with `adjusted=false`. | This preserves the quoted session price without applying later split adjustments. The parser derives the trade date in New York time and accounts for 9 p.m. timestamps on the previous evening from the December 7, 2026 session onward. The result is a single bar. There is no independent exchange calendar or official close verification. |
+| Record provider failures as component issues after verifying the instrument. | Callers can still use supported data from the other provider. Consumers must inspect `issues` even after HTTP `200`. Provider requests have timeouts and no general automatic retry. |
 
-`tools/sec_edgar.py` and `tools/market_data.py` are client interfaces. No market-data vendor is selected, and neither client runs during startup.
+These are implementation choices. Broader issuer eligibility, treatment of amendments and restatements, and any official-close or freshness requirement remain open. The CLI and HTTP snapshot each gather on demand, with no stored snapshot or analysis endpoint.
 
-## Future migration
+## Target architecture
 
-These changes fit the current layout when the MVP needs them:
+The [UC1 specification](uc1.md) defines the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
 
-- Choose an LLM adapter behind `LLMProvider`, including a local runtime such as Ollama, by reading `LLM_PROVIDER`.
-- Choose an embedding model behind `EmbeddingProvider` and implement chunking plus Qdrant upserts in the existing RAG modules.
-- Implement SEC EDGAR and a market-data client behind the current tool classes.
-- Move from SQLite to PostgreSQL by supplying a PostgreSQL URL and installing the matching driver. Table models and session code stay in `backend/app/database`.
-- Fill `evaluation/` with fixtures once the agents produce real findings.
-
-The process boundary can stay as it is while those pieces grow. Splitting agents into their own services is unnecessary for this MVP.
+Relevant filings are intended to be retrieved and indexed on demand. The `LLMProvider` interface and the Qdrant configuration are scaffolding for the future adapters and retrieval pipeline. The provider and model selections remain open.

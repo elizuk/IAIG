@@ -10,3 +10,4 @@ qdrant-client>=1.12,<2
 pandas>=2.2,<4
 requests>=2.32,<3
 beautifulsoup4>=4.12,<5
+tzdata>=2025.2

@@ -1,0 +1,14 @@
+{
+  "status": "OK",
+  "ticker": "AAPL",
+  "adjusted": false,
+  "queryCount": 1,
+  "resultsCount": 1,
+  "results": [
+    {
+      "T": "AAPL",
+      "c": 352.27,
+      "t": 1796781600000
+    }
+  ]
+}
