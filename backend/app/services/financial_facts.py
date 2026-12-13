@@ -1,4 +1,4 @@
-"""Normalize USD income-statement facts from the selected SEC annual filing."""
+"""Normalize USD income-statement facts from original SEC annual filings."""
 
 from datetime import date
 from decimal import Decimal
@@ -98,3 +98,62 @@ def normalize_annual_facts(
         ))
         facts.clear()
     return facts, issues
+
+
+def select_annual_filings(
+    latest: FilingReference, filings: list[FilingReference]
+) -> dict[date, FilingReference | None]:
+    """Keep up to three report dates, newest first. None marks a disputed date."""
+    if latest.form != "10-K":
+        raise ValueError("The starting filing must be an original 10-K.")
+
+    periods: dict[date, FilingReference | None] = {latest.report_date: latest}
+    for filing in filings:
+        if (
+            filing.form != "10-K"
+            or filing.cik != latest.cik
+            or filing.report_date > latest.report_date
+        ):
+            continue
+        end = filing.report_date
+        if end not in periods:
+            periods[end] = filing
+        elif periods[end] != filing:
+            periods[end] = None
+
+    return {end: periods[end] for end in sorted(periods, reverse=True)[:3]}
+
+
+def normalize_historical_facts(
+    payload: dict, latest: FilingReference, filings: list[FilingReference]
+) -> dict[date, tuple[list[FinancialFact], list[DataIssue]]]:
+    """Group original facts and issues by report date, including incomplete periods."""
+    history = {}
+    newer_end = None
+    for end, filing in select_annual_filings(latest, filings).items():
+        if filing is None:
+            facts = []
+            issues = [DataIssue(
+                component="financials",
+                code="ambiguous_filing",
+                message="Multiple distinct original 10-K references for this reporting date.",
+            )]
+        else:
+            facts, issues = normalize_annual_facts(payload, filing)
+
+        if newer_end is not None:
+            newer_facts, _ = history[newer_end]
+            consecutive = 350 <= (newer_end - end).days <= 380
+            if newer_facts:
+                consecutive = consecutive and (newer_facts[0].period_start - end).days == 1
+            if facts and newer_facts:
+                consecutive = consecutive and newer_facts[0].fiscal_year == facts[0].fiscal_year + 1
+            if not consecutive:
+                issues.append(DataIssue(
+                    component="financials",
+                    code="nonconsecutive_periods",
+                    message=f"Periods ending {end} and {newer_end} are not consecutive fiscal years.",
+                ))
+        history[end] = facts, issues
+        newer_end = end
+    return history

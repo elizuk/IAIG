@@ -29,6 +29,14 @@ flowchart TD
 
 The market and financial requests run sequentially after verification. A handled market error still leads to the Company Facts request. If Company Facts cannot be fetched, the service skips normalization and returns the price, if available, with a financial-data issue.
 
+### Historical annual facts
+
+The standalone helpers in [financial_facts.py](../backend/app/services/financial_facts.py) use the caller's selected latest original `10-K` and supplied SEC filing metadata. `select_annual_filings` keeps that reporting date and up to two earlier distinct dates for the same CIK, newest first. Only original `10-K` filings qualify. Identical references collapse. Distinct references for the same date, including the starting date, leave that date in the three-period window with an `ambiguous_filing` issue and no facts.
+
+`normalize_historical_facts` returns a mapping from reporting date to a pair of fact and issue lists. It runs the existing annual normalizer on one shared Company Facts payload for each unambiguous filing. Revenue, net income and operating income retain their original USD amounts, fiscal dates, fiscal year and filing evidence. Later comparative disclosures and restatements are never applied, even to fill missing values.
+
+Missing years remain gaps. The older period receives `nonconsecutive_periods` if end dates are outside 350–380 days apart, the newer period does not start the next day, or fiscal years do not advance by one. Start dates and fiscal years are checked only when facts establish them. Incomplete evidence cannot establish comparability. Coverage depends on supplied metadata and supported annual tags. These helpers fetch no archives and leave snapshot, CLI, API and profitability calculations unchanged.
+
 ### Profitability calculator
 
 [`calculate_profitability(snapshot)`](../backend/app/services/financial_calculator.py) is implemented as a standalone Python function. The CLI, API and analytical workflow do not yet call it. It reads one snapshot without requiring a closing price and returns net profit margin followed by operating margin. Each calculation divides the corresponding income by positive revenue and multiplies by 100 using Decimal arithmetic.

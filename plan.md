@@ -126,8 +126,8 @@ Build a deterministic financial analysis layer.
 
 ### Phase 3.2 – Historical Financial Performance
 
-- [ ] Define rules for comparable fiscal periods and historical disclosures.
-- [ ] Extend annual normalization to the previous two fiscal years where available.
+- [x] Define rules for comparable fiscal periods and historical disclosures.
+- [x] Extend annual normalization to the previous two fiscal years where available.
 - [ ] Calculate year-over-year revenue growth.
 - [ ] Calculate net income and operating income changes.
 - [ ] Calculate historical profitability margins.
