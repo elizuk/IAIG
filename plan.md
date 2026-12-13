@@ -179,13 +179,13 @@ Build a deterministic financial analysis layer.
 ### Phase 3.5 – Valuation
 
 - [x] Define the required valuation metrics and their limitations.
-- [ ] Extend financial models to support per-share values.
-- [ ] Normalize annual diluted EPS.
-- [ ] Calculate a price-to-earnings ratio using the latest available annual EPS.
-- [ ] Validate compatibility between the financial data and the selected share class.
-- [ ] Preserve the price date and financial reporting period.
-- [ ] Handle unavailable prices, negative earnings, and incompatible inputs.
-- [ ] Test valuation calculations.
+- [x] Extend financial models to support per-share values.
+- [x] Normalize annual diluted EPS.
+- [x] Calculate a price-to-earnings ratio using the latest available annual EPS.
+- [x] Validate compatibility between the financial data and the selected share class.
+- [x] Preserve the price date and financial reporting period.
+- [x] Handle unavailable prices, negative earnings, and incompatible inputs.
+- [x] Test valuation calculations.
 
 **Optional:** Add market capitalization, price-to-sales, and additional valuation ratios if reliable share-count data is available.
 

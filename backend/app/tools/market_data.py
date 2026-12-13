@@ -9,7 +9,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
-from app.models.schemas import ClosingPrice, Evidence
+from app.models.schemas import ClosingPrice, Evidence, SplitCheck
 
 
 class MarketDataUnavailable(RuntimeError):
@@ -130,6 +130,7 @@ class MarketDataClient:
             return ClosingPrice(
                 ticker=symbol,
                 close=bar["c"],
+                adjusted=payload.get("adjusted"),
                 currency="USD",
                 session_date=_session_date(bar["t"]),
                 source="Massive",
@@ -141,6 +142,42 @@ class MarketDataClient:
             raise MarketDataUnavailable(
                 "invalid_response", "Massive returned invalid closing price data."
             ) from exc
+
+    def check_splits(self, price: ClosingPrice, start: date) -> SplitCheck:
+        """Only an explicit, complete empty result supports the unchanged share basis."""
+        url = httpx.URL(
+            "https://api.massive.com/stocks/v1/splits",
+            params={
+                "ticker": price.ticker.replace("-", "."),
+                "execution_date.gte": start.isoformat(),
+                "execution_date.lte": price.session_date.isoformat(),
+            },
+        )
+        evidence = Evidence(source="Massive", url=str(url), locator="results")
+        try:
+            response = httpx.get(
+                str(url), headers={"Authorization": f"Bearer {self._api_key}"}, timeout=10.0
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MarketDataUnavailable(
+                "splits_unavailable", "Could not verify split history."
+            ) from exc
+        if (
+            not isinstance(body, dict)
+            or body.get("status") != "OK"
+            or not isinstance(body.get("results"), list)
+            or body.get("next_url")
+        ):
+            raise MarketDataUnavailable("invalid_response", "Incomplete split history.")
+        return SplitCheck(
+            ticker=price.ticker,
+            start=start,
+            end=price.session_date,
+            unchanged=not body["results"],
+            evidence=evidence,
+        )
 
     def get_series(self, subject: str) -> MarketSeries:
         """Planned entry point for requesting multiple sessions of market data."""

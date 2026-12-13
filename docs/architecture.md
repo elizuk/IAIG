@@ -31,6 +31,7 @@ flowchart TD
 
 - **Lookup.** The SEC catalog matches exact ticker, normalized exact name, then whole words. Ambiguous names return candidates for share-class selection. The process cache refreshes on demand after 24 hours, with a 60-second cooldown after failure. Stale matches remain usable after a failed refresh. Misses then report catalog unavailability.
 - **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
+- **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
 - **Market price.** Massive supplies a single unadjusted daily bar (`adjusted=false`) to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
 - **Partial results.** Requests run sequentially with timeouts and no general retry. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
 
@@ -47,7 +48,7 @@ Failed verification retains catalog identity and available cover evidence with a
 
 ### Financial processing
 
-**Integrated acquisition** uses one Company Facts response for income, cash flow and balance sheet data. FastAPI and the CLI include cash flow and financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
+**Integrated acquisition** uses one Company Facts response for income, cash flow, balance sheet data and annual diluted EPS. FastAPI and the CLI include cash flow and financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
 
 Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
 
@@ -95,7 +96,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
-| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Request and validate one unadjusted Massive daily close |
+| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
 | [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Snapshot cash flow and financial health, standalone profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |

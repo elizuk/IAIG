@@ -7,7 +7,7 @@ UC1 is the target investment-analysis use case. The user enters one value, a US-
 The CLI and FastAPI expose acquisition for eligible US-listed common stock. The listing must be confirmable from the latest original `10-K` under the [current eligibility rules](architecture.md#technical-decisions-and-trade-offs).
 
 - A name or ticker that resolves to one eligible listing returns the issuer, verified instrument and available sourced data. A complete snapshot includes a dated close and annual USD revenue, net income, operating income, operating cash flow and capital expenditure. It reports free cash flow and its margin where supported.
-- With Company Facts available, the snapshot also reports total debt, net debt, debt-to-equity and current ratio for the selected annual filing. Each indicator has its own availability status and supporting inputs.
+- With Company Facts available, the snapshot also reports total debt, net debt, debt-to-equity and current ratio for the selected annual filing. The `annual_pe` indicator uses the latest original 10-K's diluted EPS and the dated close. Each indicator has its own availability status and supporting inputs.
 - An unknown listing returns a lookup error. An ambiguous name returns candidate listings so the caller can refine the input with a ticker.
 - A listing that fails eligibility checks returns an instrument issue. After eligibility is confirmed, a provider failure or missing fact is reported while available data is retained.
 
@@ -39,7 +39,7 @@ Use fundamental analysis supported by market analysis and risk assessment. Focus
 | Profitability | Net profit margin and operating margin |
 | Financial health | Total debt, net debt, debt-to-equity ratio, and current ratio |
 | Cash flow | Free cash flow and free cash flow margin |
-| Valuation | P/E from the observed share price divided by the latest available annual diluted EPS, using compatible share-class and split-adjustment bases. Withhold overvaluation or undervaluation claims if the supporting context is insufficient. |
+| Valuation | P/E from the observed share price divided by the latest available annual diluted EPS, using compatible share-class and split-adjustment bases. This annual multiple is distinct from trailing-twelve-month P/E and alone supports no valuation judgment or recommendation. |
 | Market and business outlook | Historical returns and volatility. Use relevant SEC filings to assess the business model, competitive position, growth opportunities, material events, and risks. |
 
 ### Qualitative assessment

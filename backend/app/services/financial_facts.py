@@ -124,11 +124,13 @@ def normalize_balance_sheet_facts(
     return facts, issues
 
 
-def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date, int, Decimal]]:
+def _annual_amounts(
+    concept: object, filing: FilingReference, unit: str = "USD"
+) -> set[tuple[date, int, Decimal]]:
     if not isinstance(concept, dict):
         return set()
     units = concept.get("units")
-    rows = units.get("USD") if isinstance(units, dict) else None
+    rows = units.get(unit) if isinstance(units, dict) else None
     if not isinstance(rows, list):
         return set()
 
@@ -154,6 +156,39 @@ def _annual_amounts(concept: object, filing: FilingReference) -> set[tuple[date,
         if 350 <= (filing.report_date - start).days <= 380 and value.is_finite():
             amounts.add((start, row["fy"], value))
     return amounts
+
+
+def normalize_diluted_eps(
+    payload: dict, filing: FilingReference
+) -> tuple[FinancialFact | None, str | None]:
+    """Keep per-share data separate from historical company totals."""
+    if payload.get("cik") != int(filing.cik) or filing.form != "10-K":
+        return None, "EPS issuer or filing mismatch."
+    namespace = payload["facts"].get("us-gaap")
+    tag = "EarningsPerShareDiluted"
+    concept = namespace.get(tag) if isinstance(namespace, dict) else None
+    amounts = _annual_amounts(concept, filing, "USD/shares")
+    if not amounts:
+        return None, "Missing annual diluted EPS in USD/shares."
+    if len(amounts) != 1:
+        return None, "Conflicting annual diluted EPS facts."
+    ((start, year, value),) = amounts
+    return FinancialFact(
+        metric="diluted_eps",
+        value=value,
+        unit="USD/shares",
+        period_start=start,
+        period_end=filing.report_date,
+        fiscal_year=year,
+        fiscal_period="FY",
+        evidence=Evidence(
+            source="SEC EDGAR Company Facts",
+            url=filing.url,
+            accession_number=filing.accession_number,
+            filed_on=filing.filed_on,
+            locator=f"Form 10-K · Item 8 · us-gaap:{tag}",
+        ),
+    ), None
 
 
 def normalize_annual_facts(

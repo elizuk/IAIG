@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl, model_validator
+from pydantic import BaseModel, Field, HttpUrl, ValidationInfo, field_validator, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -81,6 +81,7 @@ class ClosingPrice(BaseModel):
 
     ticker: str = Field(min_length=1)
     close: Decimal = Field(gt=0, allow_inf_nan=False)
+    adjusted: bool | None = None
     currency: str
     session_date: date
     source: str
@@ -98,27 +99,42 @@ class InstrumentVerification(BaseModel):
     status: Literal["confirmed", "unsupported", "unconfirmed"]
     exchange: str | None = None
     instrument_type: Literal["common_stock"] | None = None
+    single_common_class: bool = False
     security_title: str | None = None
     incorporation_jurisdiction: str | None = None
     evidence: Evidence | None = None
 
 
 FinancialMetric = Literal[
-    "revenue", "net_income", "operating_income", "operating_cash_flow", "capital_expenditure"
+    "revenue",
+    "net_income",
+    "operating_income",
+    "operating_cash_flow",
+    "capital_expenditure",
+    "diluted_eps",
 ]
 
 
 class FinancialFact(BaseModel):
-    """A reported company-wide financial amount for one fiscal year."""
+    """A reported financial amount for one fiscal year."""
 
     metric: FinancialMetric
     value: Decimal = Field(allow_inf_nan=False)
-    unit: Literal["USD"]
+    unit: Literal["USD", "USD/shares"]
     period_start: date
     period_end: date
     fiscal_year: int
     fiscal_period: Literal["FY"]
     evidence: Evidence
+
+    @field_validator("unit")
+    @classmethod
+    def validate_unit(cls, unit: str, info: ValidationInfo) -> str:
+        metric = info.data.get("metric")
+        expected = "USD/shares" if metric == "diluted_eps" else "USD"
+        if unit != expected:
+            raise ValueError(f"{metric} requires {expected}")
+        return unit
 
 
 BalanceSheetMetric = Literal[
@@ -165,6 +181,7 @@ class FinancialIndicator(BaseModel):
         "net_debt",
         "debt_to_equity",
         "current_ratio",
+        "annual_pe",
         "free_cash_flow",
         "free_cash_flow_margin",
     ]
@@ -181,7 +198,7 @@ class FinancialIndicator(BaseModel):
 
     @model_validator(mode="after")
     def validate_result(self) -> "FinancialIndicator":
-        if self.metric in ("debt_to_equity", "current_ratio"):
+        if self.metric in ("debt_to_equity", "current_ratio", "annual_pe"):
             expected_unit = "ratio"
         elif self.metric in (
             "net_income_change",
@@ -203,6 +220,22 @@ class FinancialIndicator(BaseModel):
         return self
 
 
+class SplitCheck(BaseModel):
+    ticker: str
+    start: date
+    end: date
+    unchanged: bool
+    evidence: Evidence
+
+
+class AnnualPE(FinancialIndicator):
+    metric: Literal["annual_pe"] = "annual_pe"
+    unit: Literal["ratio"] = "ratio"
+    formula: str = "Unadjusted close / annual diluted EPS (not TTM)"
+    price: ClosingPrice | None
+    split_check: SplitCheck | None = None
+
+
 class DataIssue(BaseModel):
     component: Literal["instrument", "market", "financials"]
     code: str
@@ -221,6 +254,7 @@ class CompanySnapshot(BaseModel):
     closing_price: ClosingPrice | None = None
     financial_facts: list[FinancialFact] = Field(default_factory=list)
     financial_health: list[FinancialIndicator] = Field(default_factory=list)
+    annual_pe: AnnualPE | None = None
     cash_flow: list[FinancialIndicator] = Field(default_factory=list)
     issues: list[DataIssue] = Field(default_factory=list)
 

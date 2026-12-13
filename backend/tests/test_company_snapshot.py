@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
+from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
 from app.services.company_snapshot import CompanySnapshotService, get_company_snapshot_service
 from app.tools.market_data import MarketDataClient
@@ -32,6 +33,13 @@ def snapshot_api(monkeypatch):
     def provider(request):
         path = request.url.path
         calls.append(path)
+        if path == "/stocks/v1/splits":
+            assert dict(request.url.params) == {
+                "ticker": "AAPL",
+                "execution_date.gte": "2024-09-28",
+                "execution_date.lte": "2026-12-09",
+            }
+            return overrides[path]
         name = PATHS[path]
         if request.url.host == "api.massive.com":
             assert request.headers["Authorization"] == "Bearer fixture-key"
@@ -231,3 +239,105 @@ def test_snapshot_health_reuses_one_sec_response(snapshot_api, capsys):
         assert fact["report_date"] == ratio["period_end"]
         assert fact["evidence"]["accession_number"] == "0000320193-24-000123"
         assert fact["evidence"]["locator"].endswith(f"us-gaap:{tag}")
+
+
+@pytest.fixture
+def valuation(snapshot_api):
+    _, _, overrides = snapshot_api
+    facts = json.loads((FIXTURES / "sec-apple-company-facts.json").read_bytes())
+    concepts = facts["facts"]["us-gaap"]
+    row = concepts["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"][0]
+
+    def prepare(values=(6.08,), unit="USD/shares"):
+        concepts["EarningsPerShareDiluted"] = {
+            "units": {unit: [dict(row, val=value) for value in values]}
+        }
+        overrides["/api/xbrl/companyfacts/CIK0000320193.json"] = httpx.Response(200, json=facts)
+
+    prepare()
+    overrides["/stocks/v1/splits"] = httpx.Response(200, json={"status": "OK", "results": []})
+    return prepare
+
+
+def test_annual_pe_cli(valuation, capsys):
+    valuation([6.08, 6.08])
+    assert cli.main(["AAPL"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    pe = data["annual_pe"]
+    assert pe["status"] == "available" and pe["unit"] == "ratio"
+    assert Decimal(pe["value"]) == Decimal("352.27") / Decimal("6.08")
+    assert pe["price"] == data["closing_price"]
+    assert pe["split_check"]["unchanged"]
+    assert "stocks/v1/splits" in pe["split_check"]["evidence"]["url"]
+    (eps,) = pe["inputs"]
+    assert eps["unit"] == "USD/shares"
+    assert eps["period_start"] == pe["period_start"] == "2023-10-01"
+    assert eps["period_end"] == pe["period_end"] == "2024-09-28"
+    assert eps["evidence"]["url"].endswith(APPLE_FILING)
+    assert "Item 8" in eps["evidence"]["locator"]
+    assert "EarningsPerShareDiluted" in eps["evidence"]["locator"]
+
+
+@pytest.mark.parametrize(
+    ("values", "unit", "reason"),
+    [
+        ([], "USD/shares", "Missing"),
+        ([0], "USD/shares", "positive"),
+        ([-1], "USD/shares", "positive"),
+        ([6, 7], "USD/shares", "Conflicting"),
+        ([6], "EUR/shares", "USD/shares"),
+    ],
+)
+def test_unusable_eps(snapshot_api, valuation, values, unit, reason):
+    valuation(values, unit)
+    snapshot = cli.get_company_snapshot_service().gather("AAPL")
+    assert snapshot.annual_pe.value is None and reason in snapshot.annual_pe.reason
+    assert len(snapshot.financial_facts) == 5 and snapshot.cash_flow[0].status == "available"
+    assert "/stocks/v1/splits" not in snapshot_api[1]
+
+
+@pytest.mark.parametrize(
+    "body", [{"results": [{"ticker": "AAPL"}]}, {}, {"results": [], "next_url": "more"}, None]
+)
+def test_split_uncertainty(snapshot_api, valuation, body):
+    snapshot_api[2]["/stocks/v1/splits"] = (
+        httpx.Response(403) if body is None else httpx.Response(200, json={"status": "OK", **body})
+    )
+    result = cli.get_company_snapshot_service().gather("AAPL").annual_pe
+    assert result.value is None and "split" in result.reason.lower()
+    assert result.inputs and result.price
+
+
+@pytest.mark.parametrize("extra", ["Class A", "second"])
+def test_share_classes(snapshot_api, valuation, extra):
+    cover = (FIXTURES / "sec-apple-cover.html").read_text()
+    if extra == "second":
+        cover += cover.replace("c-2", "other").replace("AAPL", "OTHER")
+    else:
+        cover = cover.replace("Common Stock", "Class A Common Stock")
+    snapshot_api[2][APPLE_FILING] = httpx.Response(200, text=cover)
+    result = cli.get_company_snapshot_service().gather("AAPL").annual_pe
+    assert result.value is None and "class" in result.reason
+
+
+def test_price_compatibility(valuation):
+    snapshot = cli.get_company_snapshot_service().gather("AAPL")
+    (eps,) = snapshot.annual_pe.inputs
+    splits = snapshot.annual_pe.split_check
+    price = snapshot.closing_price
+    assert (
+        calculate_annual_pe(snapshot, eps, splits.model_copy(update={"ticker": "OTHER"})).value
+        is None
+    )
+    for changes, reason in [
+        ({"currency": "EUR"}, "currency"),
+        ({"ticker": "OTHER"}, "identity"),
+        ({"adjusted": None}, "Unadjusted"),
+        ({"adjusted": True}, "Unadjusted"),
+        ({"session_date": eps.period_end}, "price date"),
+        ({"evidence": None}, "evidence"),
+        ({}, "Missing closing price"),
+    ]:
+        snapshot.closing_price = price.model_copy(update=changes) if changes else None
+        result = calculate_annual_pe(snapshot, eps, splits)
+        assert result.value is None and reason in result.reason

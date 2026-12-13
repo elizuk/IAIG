@@ -12,8 +12,17 @@ from app.models.schemas import (
     InstrumentIdentity,
 )
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
-from app.services.financial_calculator import calculate_cash_flow, calculate_financial_health
-from app.services.financial_facts import normalize_annual_facts, normalize_balance_sheet_facts
+from app.services.financial_calculator import (
+    calculate_annual_pe,
+    calculate_cash_flow,
+    calculate_financial_health,
+    valuation_input_error,
+)
+from app.services.financial_facts import (
+    normalize_diluted_eps,
+    normalize_annual_facts,
+    normalize_balance_sheet_facts,
+)
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
 from app.tools.sec_edgar import SecCompanyFactsUnavailable, SecEdgarClient, SecFilingsUnavailable
 
@@ -105,6 +114,7 @@ class CompanySnapshotService:
             company=CompanyIdentity(cik=listing.cik, name=listing.name),
             listing=listing,
         )
+        snapshot.annual_pe = calculate_annual_pe(snapshot, None, reason="Instrument not verified.")
         try:
             filing = self._sec.get_latest_10k(listing.cik)
             if filing is None:
@@ -169,6 +179,8 @@ class CompanySnapshotService:
                     )
                 )
 
+        eps = None
+        reason = "Company Facts unavailable for annual diluted EPS."
         try:
             payload = self._sec.get_company_facts(listing.cik)
         except SecCompanyFactsUnavailable as exc:
@@ -185,6 +197,19 @@ class CompanySnapshotService:
             snapshot.financial_health = calculate_financial_health(
                 balances, limitations, report_date=filing.report_date
             )
+            eps, reason = normalize_diluted_eps(payload, filing)
+            if filing.cik != listing.cik:
+                reason = "Filing issuer mismatch."
+
+        splits = None
+        price = snapshot.closing_price
+        reason = reason or valuation_input_error(snapshot, eps)
+        if not reason and price and eps:
+            try:
+                splits = self._market.check_splits(price, eps.period_end)
+            except MarketDataUnavailable as exc:
+                reason = str(exc)
+        snapshot.annual_pe = calculate_annual_pe(snapshot, eps, splits, reason)
         return snapshot
 
 

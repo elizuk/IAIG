@@ -4,6 +4,8 @@ from datetime import date
 from decimal import Context, DecimalException, localcontext
 
 from app.models.schemas import (
+    AnnualPE,
+    SplitCheck,
     BalanceSheetFact,
     BalanceSheetMetric,
     CompanySnapshot,
@@ -356,3 +358,82 @@ def calculate_historical_performance(
                 )
             )
     return results
+
+
+def valuation_input_error(snapshot: CompanySnapshot, eps: FinancialFact | None) -> str | None:
+    price = snapshot.closing_price
+    cover = snapshot.instrument_verification
+    instrument = snapshot.instrument
+    if eps is None:
+        return "Missing annual diluted EPS."
+    if eps.metric != "diluted_eps" or eps.unit != "USD/shares":
+        return "Expected annual diluted EPS in USD/shares."
+    if eps.value <= 0:
+        return "Annual diluted EPS must be positive."
+    if price is None:
+        return "Missing closing price."
+    if price.currency != "USD":
+        return "Price currency must match USD earnings."
+    if (
+        not instrument
+        or not cover
+        or cover.status != "confirmed"
+        or cover.instrument_type != "common_stock"
+        or not (price.ticker == instrument.ticker == snapshot.listing.ticker == cover.ticker)
+        or instrument.exchange != snapshot.listing.exchange
+    ):
+        return "Instrument identity mismatch."
+    if not cover.single_common_class or not cover.security_title:
+        return "Cannot match issuer-wide EPS to a unique common share class."
+    if (
+        not price.evidence
+        or not cover.evidence
+        or not eps.evidence.accession_number
+        or eps.evidence.accession_number != cover.evidence.accession_number
+        or eps.evidence.url != cover.evidence.url
+        or not eps.evidence.filed_on
+        or eps.evidence.filed_on != cover.evidence.filed_on
+    ):
+        return "Missing or inconsistent price or filing evidence."
+    if price.session_date < eps.evidence.filed_on or eps.evidence.filed_on < eps.period_end:
+        return "Annual filing unavailable at the price date."
+    if price.adjusted is not False:
+        return "Unadjusted close not confirmed."
+    return None
+
+
+def calculate_annual_pe(
+    snapshot: CompanySnapshot,
+    eps: FinancialFact | None,
+    splits: SplitCheck | None = None,
+    reason: str | None = None,
+) -> AnnualPE:
+    """Compare the unadjusted close with annual diluted EPS on the same share basis."""
+    price = snapshot.closing_price
+    value = None
+    reason = reason or valuation_input_error(snapshot, eps)
+    if not reason and price and eps:
+        if not splits or (splits.ticker, splits.start, splits.end) != (
+            price.ticker,
+            eps.period_end,
+            price.session_date,
+        ):
+            reason = "Split history not verified for this listing and period."
+        elif not splits.unchanged:
+            reason = "Split or stock dividend in the comparison window."
+        else:
+            try:
+                with localcontext(Context(prec=28)):
+                    value = price.close / eps.value
+            except DecimalException:
+                reason = "Annual P/E calculation failed."
+    return AnnualPE(
+        value=value,
+        price=price,
+        inputs=[eps] if eps else [],
+        period_start=eps.period_start if eps else None,
+        period_end=eps.period_end if eps else None,
+        status="unavailable" if reason else "available",
+        reason=reason,
+        split_check=splits,
+    )

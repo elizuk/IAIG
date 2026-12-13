@@ -2,9 +2,9 @@
 
 IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The user supplies one input, a US-listed company's name or ticker. The target is a sourced report that suggests an investment horizon and assesses risk and potential attractiveness.
 
-**Available today.** FastAPI and the CLI verify a common stock listing through SEC EDGAR and return a dated Massive close and annual income and cash flow facts. Check `cash_flow` for free cash flow and its margin and `financial_health` for debt and liquidity indicators. Each result includes status and supporting inputs. Streamlit shows backend connectivity.
+**Available today.** FastAPI and the CLI verify a common stock listing through SEC EDGAR and return a dated Massive close and annual income and cash flow facts. Check `cash_flow` for free cash flow and its margin, `financial_health` for debt and liquidity indicators, and `annual_pe` for the close divided by annual diluted EPS. Each result includes status and supporting inputs. Streamlit shows backend connectivity.
 
-**Planned.** Integration of profitability and historical performance, valuation, agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
+**Planned.** Integration of profitability and historical performance, agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
 
 ## Documentation
 
@@ -23,7 +23,7 @@ Startup, health checks and automated backend tests require no provider credentia
 | Setting | When to set it |
 | --- | --- |
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
-| `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
+| `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future integrations. Leave them empty for current usage. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.

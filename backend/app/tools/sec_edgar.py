@@ -122,6 +122,23 @@ def verify_instrument_type(
         exchange=exchange,
         status=status,
         instrument_type=instrument_type,
+        single_common_class=bool(
+            re.fullmatch(
+                r"common (?:stock|shares)(?:,? (?:\$[0-9.]+|no) par value(?: per share)?)?",
+                title_key,
+            )
+            and all(
+                other == context
+                or (
+                    entry.get("dei:security12btitle")
+                    and all(
+                        re.search(r"\b(?:notes?|bonds?|debentures?)\b", name, re.I)
+                        for name in entry["dei:security12btitle"]
+                    )
+                )
+                for other, entry in rows.items()
+            )
+        ),
         security_title=title,
         incorporation_jurisdiction=next(iter(jurisdictions)) if len(jurisdictions) == 1 else None,
         evidence=Evidence(
