@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 from app.tools import sec_edgar
@@ -62,3 +63,39 @@ def test_verify_instrument_type_uses_the_matching_sec_context(
     assert result.evidence.accession_number == accession_number
     assert ticker in result.evidence.locator
     assert "dei:Security12bTitle" in result.evidence.locator
+
+
+def test_verify_filing_instrument_downloads_apple_report_and_preserves_evidence(monkeypatch):
+    document_url = (
+        "https://www.sec.gov/Archives/edgar/data/"
+        "320193/000032019326000026/aapl-20260926.htm"
+    )
+    filing = sec_edgar.FilingReference(
+        cik="0000320193",
+        form="10-K",
+        accession_number="0000320193-26-000026",
+        filed_on="2026-11-03",
+        report_date="2026-09-26",
+        url=document_url,
+    )
+    client = sec_edgar.SecEdgarClient(user_agent="Investment Assistant test@example.com")
+
+    # Serve the fixture only for the selected filing's document URL.
+    def fake_sec_response(request):
+        assert request.method == "GET"
+        assert str(request.url) == document_url
+        assert request.headers["User-Agent"] == client.user_agent
+        return httpx.Response(200, text=APPLE_COVER)
+
+    with httpx.Client(transport=httpx.MockTransport(fake_sec_response)) as http:
+        monkeypatch.setattr(sec_edgar.httpx, "get", http.get)
+        result = client.verify_filing_instrument(filing, ticker="AAPL")
+
+    assert result.ticker == "AAPL"
+    assert result.status == "confirmed"
+    assert result.instrument_type == "common_stock"
+    assert result.evidence is not None
+    assert str(result.evidence.url) == document_url
+    assert result.evidence.accession_number == filing.accession_number
+    assert result.evidence.filed_on == filing.filed_on
+    assert "contextRef=apple" in (result.evidence.locator or "")
