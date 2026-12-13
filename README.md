@@ -1,160 +1,91 @@
-# Investment Assistant
+# Investment Assistant (IAIG)
 
-Investment Assistant is an MVP for researching an investment from one screen. A Streamlit interface calls a FastAPI backend. The backend will orchestrate analysis agents with LangGraph and store document embeddings in Qdrant. This repository is the runnable foundation: API, UI, database, and vector store are wired together, and the analysis steps are still placeholders.
+IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The user supplies one input, a US-listed company's name or ticker. The target is a sourced report that suggests an investment horizon and assesses risk and potential attractiveness.
 
-See [UC1](docs/uc1.md) for the TEG scope, expected report, and acceptance criteria.
+**Available today.** FastAPI and the CLI resolve a listing in SEC EDGAR, verify supported common stock from a filing cover page, and collect a dated Massive close and three annual financial facts with sources. The snapshot reports missing data. Streamlit shows backend connectivity.
 
-## Architecture
+**Planned.** Financial indicators, valuation, agent analysis, document retrieval, report generation and saved analysis history. The LangGraph and persistence scaffolds are present. See the [current and target architecture](docs/architecture.md).
 
-The system is a modular monolith in three containers.
+## Documentation
 
-| Service | Role | Host port |
-| --- | --- | --- |
-| `backend` | FastAPI, LangGraph agents, RAG, SQLite | 8000 |
-| `frontend` | Streamlit user interface | 8501 |
-| `qdrant` | Vector storage for embeddings | 127.0.0.1:6333 |
+| Document | What it covers |
+| --- | --- |
+| [UC1 scope](docs/uc1.md) | User input, report requirements and acceptance criteria |
+| [Architecture](docs/architecture.md) | Acquisition flow, modules, data contracts, errors and limitations |
+| [Provider fixtures](backend/tests/fixtures/README.md) | Sources and expected values for the recorded test case |
+| [Contributor instructions](AGENTS.md) | Repository rules and required checks |
+| [Coding-agent report](AGENTS_REPORT.md) | Historical account of agent use |
 
-SQLite is a file inside the backend container, not its own service. Agents are Python modules in the backend, not separate containers. Containers talk to each other by Compose service name: the UI uses `http://backend:8000`, and the API uses `http://qdrant:6333`.
+## Configure
 
-See [docs/architecture.md](docs/architecture.md) for responsibilities, data flow, and later migration options.
+Startup, health checks and automated backend tests require no provider credentials. For live acquisition, copy [`.env.example`](.env.example) to `.env` in the repository root and fill in the relevant settings. Keep the local file out of Git.
 
-## Technology stack
+| Setting | When to set it |
+| --- | --- |
+| `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
+| `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future integrations. Leave them empty for current usage. |
 
-- Python 3.14
-- FastAPI and Uvicorn
-- Streamlit
-- SQLAlchemy with SQLite
-- LangGraph
-- Qdrant `v1.20.2`
-- Docker Compose
+For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 
-LLM and embedding providers are configuration settings. No vendor is selected yet.
+## Start with Docker Compose
 
-## Repository structure
-
-```text
-backend/          FastAPI application, agents, RAG, SQLite, tests
-frontend/         Streamlit interface
-evaluation/       Reserved for later evaluation assets
-docs/             Architecture notes
-compose.yaml      backend, frontend, and qdrant
-.env.example      Environment template with placeholders only
-```
-
-## Prerequisites
-
-- Docker Engine with Docker Compose v2
-- Free local ports 8000, 8501, and 6333
-
-Python on the host is needed to run the backend tests or CLI outside Docker.
-
-## Environment
-
-Copy the template and edit the copy. `.env` stays on the machine and is ignored by git.
+Install Docker Engine or Docker Desktop with Compose v2. Make sure ports 8000, 8501 and 6333 are free. From the repository root, run
 
 ```bash
-cp .env.example .env
+docker compose up --build --wait
 ```
 
-Leave `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, and `EMBEDDING_MODEL` empty until those integrations are chosen. Set `MARKET_DATA_API_KEY` to a Massive key with access to US stock daily bars to include a closing price in the snapshot. The API starts with these settings empty. Compose always sets `QDRANT_URL` and `DATABASE_PATH` for the backend, and `BACKEND_URL` for the frontend, so those values inside the containers stay on the Compose network.
+| URL | Use |
+| --- | --- |
+| [Streamlit](http://127.0.0.1:8501) | Check the UI's connection to FastAPI |
+| [API health](http://127.0.0.1:8000/health) | Expect `{"status":"ok"}` |
+| [API status](http://127.0.0.1:8000/api/v1/status) | Check SQLite and see which dependency settings are present |
+| [API documentation](http://127.0.0.1:8000/docs) | Inspect the OpenAPI contracts and try requests |
+| [Resolve AAPL](http://127.0.0.1:8000/api/v1/companies/resolve?query=AAPL) | Query the live SEC listing catalog |
+| [AAPL snapshot](http://127.0.0.1:8000/api/v1/companies/snapshot?query=AAPL) | Collect a live snapshot from SEC and, with a key, Massive |
 
-Set `SEC_USER_AGENT` to your team name and a real contact email before using SEC EDGAR. The placeholder value is `InvestmentAssistant contact@example.com`.
+Use `docker compose ps` to check readiness and `docker compose logs -f backend` for backend logs. Run the startup command again to rebuild after source changes. `docker compose down` stops the stack and retains the SQLite and Qdrant volumes.
 
-## Start
+## Run and test locally
 
-From the repository root:
+Use Python 3.14 for parity with Docker. From the repository root, create a backend virtual environment.
 
 ```bash
-docker compose up --build
+cd backend
+python -m venv .venv
 ```
 
-Then open:
+Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in PowerShell. If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` below.
 
-- UI: http://127.0.0.1:8501
-- API health: http://127.0.0.1:8000/health
-- API status: http://127.0.0.1:8000/api/v1/status
-- Company lookup: http://127.0.0.1:8000/api/v1/companies/resolve?query=AAPL
-- Company data snapshot: http://127.0.0.1:8000/api/v1/companies/snapshot?query=AAPL
+```bash
+python -m pip install -r requirements.txt
+python -m pytest
+```
 
-The UI shows whether the backend health check succeeded. Qdrant is also reachable on this machine at http://127.0.0.1:6333. That binding is limited to localhost.
+Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). Run `python -m pytest tests/test_company_snapshot.py` for acquisition and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
 
-## UC1 data snapshot from the console
+To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `export DATABASE_PATH=data/investments.db` in Bash or `$env:DATABASE_PATH = "data/investments.db"` in PowerShell. This keeps SQLite under `backend/data/` when the root `.env` contains the Docker path.
 
-From `backend/` with the project environment active, pass one ticker or a quoted company name.
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
+
+## CLI and API verification
+
+With the live provider settings configured, run from `backend/`.
 
 ```bash
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
 ```
 
-In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root.
+In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. The CLI runs independently of the HTTP server. On Windows, set `PYTHONIOENCODING=utf-8` in the CLI process when capturing output that a reader expects in UTF-8.
 
-The JSON contains the SEC registrant, catalog listing, instrument verification, dated closing price, annual financial facts and source references. Decimal amounts are JSON strings. A partial response retains available data and lists failures in `issues`. The console exits with 0 for a complete snapshot, 1 for an incomplete snapshot or catalog outage, and 2 for invalid, unknown or ambiguous input. The HTTP snapshot returns 200 with `issues` for resolved listings with incomplete data. It returns 404 for an unknown listing, 409 for multiple listings, 422 for invalid input and 503 for an unavailable catalog.
+For HTTP, use the [interactive API docs](http://127.0.0.1:8000/docs) or the lookup and snapshot URLs in the Compose table. Check that the name and ticker resolve to CIK `0000320193` and ticker `AAPL`. In the snapshot, check the instrument, close and session date, fiscal periods, sources and `issues`. Live prices and latest filings vary. The offline integration test covers the same paths, including ambiguous lookup and partial results. See [HTTP status and CLI exit codes](docs/architecture.md#errors-and-partial-results).
 
-See [UC1 acquisition rules](docs/uc1.md#data-acquisition) and the [provider fixtures](backend/tests/fixtures/README.md).
+## Contributing
 
-## Logs
-
-Follow every service:
-
-```bash
-docker compose logs -f
-```
-
-Follow one service by adding its name: `backend`, `frontend`, or `qdrant`.
-
-## Rebuild
-
-`docker compose up --build` rebuilds images when Dockerfiles or dependencies change, then starts the stack. To rebuild without starting:
-
-```bash
-docker compose build
-```
-
-## Stop
-
-Stop and remove the containers and the project network. Volumes are kept, so the SQLite file and Qdrant data remain for the next start.
-
-```bash
-docker compose down
-```
-
-## Persistent volumes
-
-| Volume | Mount | Contents |
-| --- | --- | --- |
-| `backend_data` | `/data` in the backend | SQLite database `investments.db` |
-| `qdrant_data` | `/qdrant/storage` in Qdrant | Vector collections and their metadata |
-
-This command stops the stack and deletes both volumes. Stored application data is removed and cannot be restored from the containers.
-
-```bash
-docker compose down -v
-```
-
-## Backend tests
-
-The health and workflow tests run without Docker and without API keys.
-
-```bash
-cd backend
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
-.venv/Scripts/python -m pytest
-```
-
-On macOS or Linux, use `.venv/bin/python` instead of `.venv/Scripts/python`.
-
-## Troubleshooting
-
-**The UI says the backend is unavailable.** Wait until `docker compose ps` shows the backend as healthy. The frontend container starts as soon as the backend process starts, and the first health check can still be in progress. Reload the page.
-
-**Port 8000, 8501, or 6333 is already in use.** Stop the other process using that port, or stop a previous stack with `docker compose down`.
-
-**Compose cannot find the daemon.** Start Docker Desktop or the Docker engine, then run `docker compose up --build` again.
-
-**Qdrant is healthy on the host but the backend cannot reach it.** Inside the stack the URL is `http://qdrant:6333`. `localhost` inside a container is that container, not another service.
-
-**A new `.env` value is missing in the API.** Recreate the backend container so it picks up the file: `docker compose up --build`.
-
-**The database looks empty after a restart.** `docker compose down` keeps volumes. `docker compose down -v` deletes them, including `investments.db` and every stored embedding.
+Start with the [UC1 scope](docs/uc1.md) and [module map](docs/architecture.md#module-responsibility-map). Trace the route or CLI through the acquisition service to the relevant provider or normalizer. For provider changes, extend fixed-response tests for both success and the affected failure. Record the source for new fixtures and keep live calls outside automated tests. Follow the [verification requirements](AGENTS.md#verification) and record what you actually checked.
