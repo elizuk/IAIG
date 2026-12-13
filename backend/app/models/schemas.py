@@ -2,9 +2,18 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from hashlib import sha256
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 class HealthResponse(BaseModel):
@@ -74,6 +83,13 @@ class Evidence(BaseModel):
     accession_number: str | None = None
     filed_on: date | None = None
     locator: str | None = None
+
+    @computed_field
+    @property
+    def evidence_id(self) -> str:
+        """Identical source locations share one citation across indicator inputs."""
+        key = (self.source, str(self.url), self.accession_number, self.filed_on, self.locator)
+        return "ev_" + sha256(repr(key).encode()).hexdigest()[:16]
 
 
 class ClosingPrice(BaseModel):
@@ -241,6 +257,23 @@ class DataIssue(BaseModel):
     code: str
     message: str
     metric: FinancialMetric | None = None
+    period_end: date | None = None
+
+    @computed_field
+    @property
+    def category(self) -> Literal["missing", "conflicting", "stale", "unsupported"]:
+        if self.code in {"stale_price", "stale_annual"}:
+            return "stale"
+        if self.code in {
+            "ambiguous_filing",
+            "conflicting_facts",
+            "conflicting_periods",
+            "invalid_response",
+        }:
+            return "conflicting"
+        if self.code in {"unsupported_instrument", "invalid_capex", "nonconsecutive_periods"}:
+            return "unsupported"
+        return "missing"
 
 
 class CompanySnapshot(BaseModel):
@@ -257,6 +290,13 @@ class CompanySnapshot(BaseModel):
     annual_pe: AnnualPE | None = None
     cash_flow: list[FinancialIndicator] = Field(default_factory=list)
     issues: list[DataIssue] = Field(default_factory=list)
+
+
+class AnalysisContext(CompanySnapshot):
+    """The latest snapshot plus earlier annual facts and all annual performance results."""
+
+    historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
+    performance: list[FinancialIndicator] = Field(default_factory=list)
 
 
 # Contracts used by the placeholder agent workflow

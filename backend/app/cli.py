@@ -1,4 +1,4 @@
-"""Print the UC1 acquisition snapshot as JSON."""
+"""Print the UC1 analysis context as JSON."""
 
 import argparse
 import json
@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": "catalog_unavailable", "message": str(exc)}, indent=2))
         return 1
     print(snapshot.model_dump_json(indent=2))
-    return 0 if not snapshot.issues else 1
+    return int(any(issue.category != "stale" for issue in snapshot.issues))
 
 
 if __name__ == "__main__":

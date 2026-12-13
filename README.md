@@ -2,9 +2,9 @@
 
 IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The user supplies one input, a US-listed company's name or ticker. The target is a sourced report that suggests an investment horizon and assesses risk and potential attractiveness.
 
-**Available today.** FastAPI and the CLI verify a common stock listing through SEC EDGAR and return a dated Massive close and annual income and cash flow facts. Check `cash_flow` for free cash flow and its margin, `financial_health` for debt and liquidity indicators, and `annual_pe` for the close divided by annual diluted EPS. Each result includes status and supporting inputs. Streamlit shows backend connectivity.
+**Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**Planned.** Integration of profitability and historical performance, agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
+**Planned.** Agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
 
 ## Documentation
 

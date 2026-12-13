@@ -294,7 +294,11 @@ class SecEdgarClient:
 
     def get_latest_10k(self, cik: str) -> FilingReference | None:
         """Select the most recently filed original 10-K from the recent submissions."""
-        annual_filings = (filing for filing in self.list_filings(cik) if filing.form == "10-K")
+        return self.latest_10k(self.list_filings(cik))
+
+    @staticmethod
+    def latest_10k(filings: list[FilingReference]) -> FilingReference | None:
+        annual_filings = (filing for filing in filings if filing.form == "10-K")
         return max(annual_filings, key=lambda filing: filing.filed_on, default=None)
 
     def verify_filing_instrument(

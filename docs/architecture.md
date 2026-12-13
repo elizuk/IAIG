@@ -22,8 +22,8 @@ flowchart TD
     Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
     Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
     Market --> Facts["SEC Company Facts by CIK"]
-    Facts -->|"Payload available"| Normalize["Normalize annual facts and calculate cash flow and financial health for the selected 10-K"]
-    Facts -->|"Request or validation failed"| Output["Return snapshot with available data and issues"]
+    Facts -->|"Payload available"| Normalize["Calculate annual performance and latest indicators, checking splits for eligible P/E inputs"]
+    Facts -->|"Request or validation failed"| Output["Return AnalysisContext with available data and issues"]
     Normalize --> Output
 ```
 
@@ -42,13 +42,15 @@ flowchart TD
 | Invalid input, no match or multiple matches | `422`, `404` or `409` respectively. A multiple-match result includes up to ten candidate listings. | Exit `2`. Lookup failures are JSON. Argument parsing errors print usage. |
 | Catalog unavailable | `503` | JSON error and exit `1` |
 | One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
-| Snapshot complete | `200` with empty `issues` | Snapshot JSON and exit `0` |
+| Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
 ### Financial processing
 
-**Integrated acquisition** uses one Company Facts response for income, cash flow, balance sheet data and annual diluted EPS. FastAPI and the CLI include cash flow and financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
+`AnalysisContext` extends `CompanySnapshot` for both FastAPI and the CLI. One submissions response and one Company Facts response supply all years. `financial_facts` holds the latest year, `historical_facts` maps earlier reporting dates to facts, and `performance` contains margins and changes. Each `evidence_id` identifies a source location within the run. Consumers should inspect both `issues` and individual indicator reasons. LangGraph does not yet consume this context.
+
+Issues retain their codes and add a category (missing, conflicting, stale or unsupported) and a date where applicable. Relative to the UTC acquisition date, a close older than seven calendar days or a latest fiscal year-end older than 15 months triggers a warning. These thresholds allow for market closures and annual filing delays. Warnings preserve values and alone do not change CLI exit status. Prior comparison years are exempt.
 
 Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
 
@@ -98,7 +100,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
-| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Snapshot cash flow and financial health, standalone profitability and historical performance |
+| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |

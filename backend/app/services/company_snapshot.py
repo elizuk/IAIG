@@ -1,13 +1,14 @@
 """Gather one company and instrument snapshot without running the analysis workflow."""
 
 import re
-from datetime import UTC, datetime
+from calendar import monthrange
+from datetime import UTC, date, datetime
 from functools import lru_cache
 
 from app.models.schemas import (
     CompanyIdentity,
     CompanyListing,
-    CompanySnapshot,
+    AnalysisContext,
     DataIssue,
     InstrumentIdentity,
 )
@@ -16,11 +17,12 @@ from app.services.financial_calculator import (
     calculate_annual_pe,
     calculate_cash_flow,
     calculate_financial_health,
+    calculate_historical_performance,
     valuation_input_error,
 )
 from app.services.financial_facts import (
     normalize_diluted_eps,
-    normalize_annual_facts,
+    normalize_historical_facts,
     normalize_balance_sheet_facts,
 )
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
@@ -64,6 +66,32 @@ def _exchange_key(exchange: str) -> str:
     return EXCHANGE_NAMES.get(key, key)
 
 
+def freshness_issues(as_of: date, annual_end: date, session: date | None) -> list[DataIssue]:
+    """Warn on old current inputs only. Historical comparison years are intentional."""
+    issues = []
+    if session and (as_of - session).days > 7:
+        issues.append(
+            DataIssue(
+                component="market",
+                code="stale_price",
+                period_end=session,
+                message="Closing price is more than seven calendar days old.",
+            )
+        )
+    year, month = divmod(annual_end.year * 12 + annual_end.month - 1 + 15, 12)
+    deadline = date(year, month + 1, min(annual_end.day, monthrange(year, month + 1)[1]))
+    if as_of > deadline:
+        issues.append(
+            DataIssue(
+                component="financials",
+                code="stale_annual",
+                period_end=annual_end,
+                message="Latest fiscal year ended more than 15 months ago.",
+            )
+        )
+    return issues
+
+
 class SnapshotLookupError(ValueError):
     """The input did not resolve to exactly one usable catalog entry."""
 
@@ -83,7 +111,7 @@ class CompanySnapshotService:
         self._sec = sec
         self._market = market
 
-    def gather(self, query: str) -> CompanySnapshot:
+    def gather(self, query: str) -> AnalysisContext:
         """Resolve one listing and return its available data with any issues.
 
         Invalid input, an unknown listing, or ambiguity raises
@@ -109,14 +137,15 @@ class CompanySnapshotService:
             )
 
         listing = matches[0]
-        snapshot = CompanySnapshot(
+        snapshot = AnalysisContext(
             gathered_at=datetime.now(UTC),
             company=CompanyIdentity(cik=listing.cik, name=listing.name),
             listing=listing,
         )
         snapshot.annual_pe = calculate_annual_pe(snapshot, None, reason="Instrument not verified.")
         try:
-            filing = self._sec.get_latest_10k(listing.cik)
+            filings = self._sec.list_filings(listing.cik)
+            filing = self._sec.latest_10k(filings)
             if filing is None:
                 snapshot.issues.append(
                     DataIssue(
@@ -190,19 +219,38 @@ class CompanySnapshotService:
                 )
             )
         else:
-            snapshot.financial_facts, issues = normalize_annual_facts(payload, filing)
-            snapshot.issues.extend(issues)
+            history = normalize_historical_facts(payload, filing, filings)
+            snapshot.performance = calculate_historical_performance(history)
+            for end, (facts, issues) in history.items():
+                if end == filing.report_date:
+                    snapshot.financial_facts = facts
+                else:
+                    snapshot.historical_facts[end] = facts
+                for issue in issues:
+                    issue.period_end = end
+                    snapshot.issues.append(issue)
             snapshot.cash_flow = calculate_cash_flow(snapshot.financial_facts, filing.report_date)
-            balances, limitations = normalize_balance_sheet_facts(payload, filing)
+            if any(issue.code == "ambiguous_filing" for issue in history[filing.report_date][1]):
+                balances, limitations = [], {}
+                reason = "Conflicting original annual filings."
+            else:
+                balances, limitations = normalize_balance_sheet_facts(payload, filing)
+                eps, reason = normalize_diluted_eps(payload, filing)
             snapshot.financial_health = calculate_financial_health(
                 balances, limitations, report_date=filing.report_date
             )
-            eps, reason = normalize_diluted_eps(payload, filing)
             if filing.cik != listing.cik:
                 reason = "Filing issuer mismatch."
 
         splits = None
         price = snapshot.closing_price
+        snapshot.issues.extend(
+            freshness_issues(
+                snapshot.gathered_at.date(),
+                filing.report_date,
+                price.session_date if price else None,
+            )
+        )
         reason = reason or valuation_input_error(snapshot, eps)
         if not reason and price and eps:
             try:

@@ -193,14 +193,14 @@ Build a deterministic financial analysis layer.
 
 ### Phase 3.6 – Analysis Context and Data Quality
 
-- [ ] Extend the existing data issue handling into a consistent quality assessment.
-- [ ] Define data freshness and comparability rules.
-- [ ] Distinguish missing, conflicting, stale, and unsupported data.
-- [ ] Define the limitations of individual financial indicators.
-- [ ] Introduce stable evidence identifiers within an analysis run.
-- [ ] Combine the snapshot, calculated indicators, and quality information into an AnalysisContext.
-- [ ] Expose the enriched context through the CLI.
-- [ ] Test complete and incomplete analysis contexts.
+- [x] Extend the existing data issue handling into a consistent quality assessment.
+- [x] Define data freshness and comparability rules.
+- [x] Distinguish missing, conflicting, stale, and unsupported data.
+- [x] Define the limitations of individual financial indicators.
+- [x] Introduce stable evidence identifiers within an analysis run.
+- [x] Combine the snapshot, calculated indicators, and quality information into an AnalysisContext.
+- [x] Expose the enriched context through the CLI.
+- [x] Test complete and incomplete analysis contexts.
 
 **Definition of Done:** Given a company name or ticker, the system returns a verified set of financial facts, calculated indicators, evidence, and data quality information without using an LLM.
 

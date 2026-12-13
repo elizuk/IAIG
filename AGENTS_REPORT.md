@@ -22,6 +22,7 @@ Development is guided by the team rather than delegated entirely to coding agent
 | Financial health | Calculator integration into the shared snapshot, reporting-date and evidence checks | 154 offline tests passed; Ruff and Compose checks passed                                                                                                            |
 | Annual cash flow | Annual fact normalization, financial calculations and snapshot output               | 175 tests passed; Ruff and Compose checks passed; live AAPL CLI inputs matched the FY2026 10-K                                                                      |
 | Annual P/E | Diluted EPS normalization, share-class and split checks, snapshot and CLI evidence | 188 offline tests passed. Ruff and Compose checks passed. Live AAPL close 338.65 USD divided by [FY2026 Item 8 diluted EPS](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) of 8.98 USD gave 37.71x on 2026-12-11. |
+| Analysis context | Integrated annual performance, dated quality issues and evidence IDs | 190 offline tests passed. Ruff and Compose checks passed. Live AAPL CLI JSON round-tripped with 12 performance indicators and preserved price and split evidence. Three debt indicators lacked short-term borrowing data. |
 
 Test counts represent historical checkpoints. Current verification commands are documented in the [README](README.md).
 

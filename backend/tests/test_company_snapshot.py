@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
+from app.models.schemas import AnalysisContext
+from app.services.company_snapshot import freshness_issues
 from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
 from app.services.company_snapshot import CompanySnapshotService, get_company_snapshot_service
@@ -37,7 +40,9 @@ def snapshot_api(monkeypatch):
             assert dict(request.url.params) == {
                 "ticker": "AAPL",
                 "execution_date.gte": "2024-09-28",
-                "execution_date.lte": "2026-12-09",
+                "execution_date.lte": "2024-11-05"
+                if "/v2/aggs/ticker/AAPL/prev" in overrides
+                else "2026-12-09",
             }
             return overrides[path]
         name = PATHS[path]
@@ -104,7 +109,7 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
         "2026-12-09",
     )
     assert price["evidence"]["url"].endswith("/AAPL/prev?adjusted=false")
-    assert by_name["issues"] == []
+    assert {i["category"] for i in by_name["issues"]} == {"stale"}
     # This annual extract has no balances, but the filing date boundary is known.
     assert len(by_name["financial_health"]) == 4
     for result in by_name["financial_health"]:
@@ -171,6 +176,8 @@ def test_unverified_instrument_has_no_price_or_facts(snapshot_api, original, rep
     assert snapshot["instrument"] is None
     assert snapshot["closing_price"] is None and snapshot["financial_facts"] == []
     assert snapshot["issues"][0]["code"] == code
+    if code == "unsupported_instrument":
+        assert snapshot["issues"][0]["category"] == "unsupported"
     assert calls == [
         "/files/company_tickers_exchange.json",
         "/submissions/CIK0000320193.json",
@@ -187,6 +194,8 @@ def test_provider_failure_preserves_facts_and_cli_returns_partial_json(snapshot_
     assert len(snapshot["financial_facts"]) == 5
     assert snapshot["cash_flow"][0]["value"] == "108807000000"
     assert snapshot["issues"][0]["code"] == "rate_limited"
+    assert snapshot["issues"][0]["category"] == "missing"
+    assert snapshot["performance"][0]["status"] == "available"
 
 
 def test_company_facts_cik_mismatch_preserves_price(snapshot_api):
@@ -200,6 +209,8 @@ def test_company_facts_cik_mismatch_preserves_price(snapshot_api):
     assert snapshot["issues"][0]["code"] == "company_facts_unavailable"
     assert snapshot["financial_health"] == []
     assert snapshot["cash_flow"] == []
+    assert snapshot["performance"] == [] and snapshot["historical_facts"] == {}
+    assert snapshot["annual_pe"]["price"] == snapshot["closing_price"]
 
 
 def test_missing_capex_preserves_operating_cash_flow_in_cli(snapshot_api, capsys):
@@ -341,3 +352,93 @@ def test_price_compatibility(valuation):
         snapshot.closing_price = price.model_copy(update=changes) if changes else None
         result = calculate_annual_pe(snapshot, eps, splits)
         assert result.value is None and reason in result.reason
+
+
+def test_freshness_boundaries():
+    end = date(2024, 11, 30)
+    close = date(2026, 2, 21)
+    assert not freshness_issues(date(2026, 2, 28), end, close)
+    issues = freshness_issues(date(2026, 3, 1), end, close)
+    assert [(i.category, i.period_end) for i in issues] == [("stale", close), ("stale", end)]
+
+
+def test_analysis_context(snapshot_api, valuation, monkeypatch, capsys):
+    _, calls, overrides = snapshot_api
+    # Synthetic prior years and debt complement the recorded annual extract.
+    path = "/api/xbrl/companyfacts/CIK0000320193.json"
+    payload = overrides[path].json()
+    concepts = payload["facts"]["us-gaap"]
+    submissions = json.loads((FIXTURES / "sec-apple-submissions.json").read_bytes())
+    columns = submissions["filings"]["recent"]
+    for year, start, end in [
+        (2023, "2022-09-25", "2023-09-30"),
+        (2022, "2021-09-26", "2022-09-24"),
+    ]:
+        accession = f"0000320193-{year % 100}-000001"
+        filed = f"{year}-11-01"
+        columns["form"].append("10-K")
+        columns["accessionNumber"].append(accession)
+        columns["filingDate"].append(filed)
+        columns["reportDate"].append(end)
+        columns["primaryDocument"].append(f"apple{year}.htm")
+        for concept in concepts.values():
+            if "USD" in concept["units"]:
+                concept["units"]["USD"].append(
+                    dict(
+                        start=start,
+                        end=end,
+                        fy=year,
+                        fp="FY",
+                        form="10-K",
+                        filed=filed,
+                        accn=accession,
+                        val=100 * (year - 2021),
+                    )
+                )
+    balances = json.loads((FIXTURES / "sec-apple-balance-sheet.json").read_bytes())
+    concepts.update(balances["facts"]["us-gaap"])
+    concepts["ShortTermBorrowings"] = concepts["CommercialPaper"]
+    overrides[path] = httpx.Response(200, json=payload)
+    overrides["/submissions/CIK0000320193.json"] = httpx.Response(200, json=submissions)
+
+    # Use a recent session relative to the fixture filing.
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return datetime(2024, 11, 6, tzinfo=UTC)
+
+    monkeypatch.setattr("app.services.company_snapshot.datetime", Clock)
+    bar = json.loads((FIXTURES / "massive-aapl-prev.json").read_bytes())
+    bar["results"][0]["t"] = 1730782800000
+    overrides["/v2/aggs/ticker/AAPL/prev"] = httpx.Response(200, json=bar)
+    assert cli.main(["AAPL"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert not data["issues"]
+    assert len(calls) == len(set(calls)) == len(PATHS) + 1
+    assert list(data["historical_facts"]) == ["2023-09-30", "2022-09-24"]
+    results = data["performance"]
+    assert len(results) == 12
+    assert all(
+        r["status"] == "available" for r in results + data["financial_health"] + data["cash_flow"]
+    )
+    assert results[0]["metric"] == "net_profit_margin"
+    assert Decimal(results[0]["value"]) == Decimal(93736) / 391035 * 100
+    assert results[7]["metric"] == "revenue_growth_yoy" and Decimal(results[7]["value"]) == 100
+    revenue = data["financial_facts"][0]["evidence"]["evidence_id"]
+    assert revenue == next(
+        f["evidence"]["evidence_id"] for f in results[0]["inputs"] if f["metric"] == "revenue"
+    )
+    assert revenue != data["historical_facts"]["2023-09-30"][0]["evidence"]["evidence_id"]
+    pe = data["annual_pe"]
+    assert pe["price"] == data["closing_price"] and pe["split_check"]["evidence"]["evidence_id"]
+    assert AnalysisContext.model_validate(data).model_dump(mode="json") == data
+
+    columns["accessionNumber"][1] = "0000320193-23-000002"
+    columns["reportDate"][1] = columns["reportDate"][0]
+    overrides["/submissions/CIK0000320193.json"] = httpx.Response(200, json=submissions)
+    partial = cli.get_company_snapshot_service().gather("AAPL")
+    assert partial.issues[0].category == "conflicting"
+    assert partial.issues[0].period_end == date(2024, 9, 28)
+    assert partial.issues[1].category == "unsupported"
+    assert partial.annual_pe.value is None and partial.closing_price
+    assert not partial.financial_facts and partial.historical_facts

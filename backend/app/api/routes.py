@@ -8,7 +8,7 @@ from app.config import APP_NAME, APP_VERSION, get_settings
 from app.database.connection import database_status
 from app.models.schemas import (
     CompanyListing,
-    CompanySnapshot,
+    AnalysisContext,
     DependencyStatus,
     HealthResponse,
     StatusResponse,
@@ -55,11 +55,11 @@ def resolve_company(
     return matches[0]
 
 
-@router.get("/api/v1/companies/snapshot", response_model=CompanySnapshot, tags=["companies"])
+@router.get("/api/v1/companies/snapshot", response_model=AnalysisContext, tags=["companies"])
 def company_snapshot(
     query: Annotated[str, Query(min_length=1, max_length=200)],
     service: Annotated[CompanySnapshotService, Depends(get_company_snapshot_service)],
-) -> CompanySnapshot:
+) -> AnalysisContext:
     """Gather a sourced market and financial snapshot for a verified listing."""
     try:
         return service.gather(query)

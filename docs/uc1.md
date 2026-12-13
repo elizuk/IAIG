@@ -4,12 +4,12 @@ UC1 is the target investment-analysis use case. The user enters one value, a US-
 
 ## Implemented acquisition and acceptance
 
-The CLI and FastAPI expose acquisition for eligible US-listed common stock. The listing must be confirmable from the latest original `10-K` under the [current eligibility rules](architecture.md#technical-decisions-and-trade-offs).
+The CLI and FastAPI return a shared `AnalysisContext` for eligible US-listed common stock. The listing must be confirmable from the latest original `10-K` under the [current eligibility rules](architecture.md#technical-decisions-and-trade-offs).
 
-- A name or ticker that resolves to one eligible listing returns the issuer, verified instrument and available sourced data. A complete snapshot includes a dated close and annual USD revenue, net income, operating income, operating cash flow and capital expenditure. It reports free cash flow and its margin where supported.
+- A name or ticker that resolves to one eligible listing returns the issuer, verified instrument and available sourced data. A complete snapshot includes a dated close and annual USD revenue, net income, operating income, operating cash flow and capital expenditure. It reports free cash flow and its margin, plus profitability and consecutive annual changes across up to three fiscal years. Repeated source references share an evidence ID.
 - With Company Facts available, the snapshot also reports total debt, net debt, debt-to-equity and current ratio for the selected annual filing. The `annual_pe` indicator uses the latest original 10-K's diluted EPS and the dated close. Each indicator has its own availability status and supporting inputs.
 - An unknown listing returns a lookup error. An ambiguous name returns candidate listings so the caller can refine the input with a ticker.
-- A listing that fails eligibility checks returns an instrument issue. After eligibility is confirmed, a provider failure or missing fact is reported while available data is retained.
+- A listing that fails eligibility checks returns an instrument issue. After verification, missing, conflicting, stale and unsupported inputs are flagged while supported results remain available.
 
 See the [acquisition flow](architecture.md#company-acquisition-workflow) and [verification commands](../README.md#cli-and-api-verification).
 
