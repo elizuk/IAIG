@@ -50,8 +50,20 @@ def snapshot_api(monkeypatch):
         yield api, calls, overrides
 
 
-def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys):
-    api, calls, _ = snapshot_api
+@pytest.mark.parametrize("cover_exchange", [
+    "The Nasdaq Stock Market LLC",
+    "The Nasdaq Global Select Market",
+    "The Nasdaq Global Market",
+    "The Nasdaq Capital Market",
+    "Nasdaq Global Select Market",
+    "NASDAQ STOCK MARKET, LLC",
+])
+def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_exchange):
+    api, calls, overrides = snapshot_api
+    cover = (FIXTURES / "sec-apple-cover.html").read_text(encoding="utf-8")
+    overrides[APPLE_FILING] = httpx.Response(
+        200, text=cover.replace("The Nasdaq Stock Market LLC", cover_exchange)
+    )
     response = api.get("/api/v1/companies/snapshot", params={"query": "Apple Inc."})
     assert response.status_code == 200
     by_name = response.json()
@@ -65,6 +77,7 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys):
     assert by_name["company"]["cik"] == "0000320193"
     assert by_name["instrument"] == {"ticker": "AAPL", "exchange": "Nasdaq", "instrument_type": "common_stock"}
     assert by_name["instrument_verification"]["incorporation_jurisdiction"] == "California"
+    assert by_name["instrument_verification"]["exchange"] == cover_exchange
     price = by_name["closing_price"]
     assert (price["ticker"], price["close"], price["currency"], price["session_date"]) == (
         "AAPL", "352.27", "USD", "2026-12-09",
@@ -105,6 +118,8 @@ def test_lookup_requires_one_listing(snapshot_api, query, status, code):
     ("California", "British Columbia", "unsupported_instrument"),
     ("Common Stock", "Warrants to buy Common Stock", "unsupported_instrument"),
     ("The Nasdaq Stock Market LLC", "NYSE", "unconfirmed_instrument"),
+    ("The Nasdaq Stock Market LLC", "Nasdaq BX", "unconfirmed_instrument"),
+    ("The Nasdaq Stock Market LLC", "Nasdaq Stockholm", "unconfirmed_instrument"),
     ("California", "", "unconfirmed_instrument"),
 ])
 def test_unverified_instrument_has_no_price_or_facts(snapshot_api, original, replacement, code):

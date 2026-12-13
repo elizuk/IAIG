@@ -1,5 +1,6 @@
 """Gather one company and instrument snapshot without running the analysis workflow."""
 
+import re
 from datetime import UTC, datetime
 from functools import lru_cache
 
@@ -28,7 +29,6 @@ US_JURISDICTIONS = set(
 )
 
 EXCHANGE_NAMES = {
-    "the nasdaq stock market llc": "nasdaq",
     "the new york stock exchange": "nyse",
     "new york stock exchange": "nyse",
     "new york stock exchange llc": "nyse",
@@ -37,9 +37,16 @@ EXCHANGE_NAMES = {
     "cboe bzx exchange, inc.": "cboe",
 }
 
+NASDAQ_LISTING_NAME = re.compile(
+    r"(?:the )?nasdaq(?: (?:stock market(?:,? llc)?|(?:global(?: select)?|capital) market))?"
+)
+
 
 def _exchange_key(exchange: str) -> str:
-    key = exchange.strip().casefold()
+    key = " ".join(exchange.casefold().split())
+    # Nasdaq also operates separate exchanges such as Nasdaq BX and Nasdaq Stockholm.
+    if NASDAQ_LISTING_NAME.fullmatch(key):
+        return "nasdaq"
     return EXCHANGE_NAMES.get(key, key)
 
 
