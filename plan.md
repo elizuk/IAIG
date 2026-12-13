@@ -37,9 +37,9 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Select Qdrant for vector storage.
 - [x] Select SEC EDGAR as the source of company identities, filings, and financial facts.
 - [x] Select Massive as the market data provider.
-- [ ] Define the investment analysis methodology.
-- [ ] Define the required financial metrics.
-- [ ] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
+- [x] Define the investment analysis methodology.
+- [x] Define the required financial metrics.
+- [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
 - [ ] Select an LLM provider and model before Phase 4.
 - [ ] Select an embedding provider and model before Phase 5.
 
@@ -138,7 +138,7 @@ Build a deterministic financial analysis layer.
 
 ### Phase 3.3 – Financial Health
 
-- [ ] Define the required balance sheet metrics.
+- [x] Define the required balance sheet metrics.
 - [ ] Extend financial models to support point-in-time facts.
 - [ ] Normalize assets and liabilities.
 - [ ] Normalize shareholders' equity.
@@ -162,7 +162,7 @@ Build a deterministic financial analysis layer.
 
 ### Phase 3.5 – Valuation
 
-- [ ] Define the required valuation metrics and their limitations.
+- [x] Define the required valuation metrics and their limitations.
 - [ ] Extend financial models to support per-share values.
 - [ ] Normalize annual diluted EPS.
 - [ ] Calculate a price-to-earnings ratio using the latest available annual EPS.
@@ -481,7 +481,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 ### Phase 10.4 – Documentation and Delivery
 
 - [ ] Update architecture documentation.
-- [ ] Document the investment methodology.
+- [x] Document the investment methodology in [UC1](docs/uc1.md#methodology-and-evaluation).
 - [ ] Document agent responsibilities and available tools.
 - [ ] Document data providers and known limitations.
 - [ ] Document the RAG pipeline.

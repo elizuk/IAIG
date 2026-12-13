@@ -26,7 +26,51 @@ See the [acquisition flow](architecture.md#company-acquisition-workflow) and [ve
 
 ## Methodology and evaluation
 
-- Use fundamental analysis with valuation and risk. Horizon criteria, risk categories, and exact metrics are still to be agreed. Avoid unsupported scores and probabilities of profit.
-- Compare a plain LLM, a single agent with RAG and tools, and the multi-agent workflow using the same cases. Check facts, citations, risk coverage, unsupported claims, time, and cost.
+### Investment approach
+
+Use fundamental analysis supported by market analysis and risk assessment. Focus on medium- and long-term investment in supported common stocks of US-incorporated companies. Use up to three comparable annual fiscal periods where available. Prioritize simplicity, usefulness, explainability, and verifiable evidence.
+
+### Analysis areas
+
+| Area | Metrics and evidence |
+| --- | --- |
+| Growth | Year-over-year revenue growth and changes in net income and operating income |
+| Profitability | Net profit margin and operating margin |
+| Financial health | Total debt, net debt, debt-to-equity ratio, and current ratio |
+| Cash flow | Free cash flow and free cash flow margin |
+| Valuation | P/E from the observed share price divided by the latest available annual diluted EPS, using compatible share-class and split-adjustment bases. Withhold overvaluation or undervaluation claims if the supporting context is insufficient. |
+| Market and business outlook | Historical returns and volatility. Use relevant SEC filings to assess the business model, competitive position, growth opportunities, material events, and risks. |
+
+### Qualitative assessment
+
+Base each assessment on evidence and explain its rationale. Use qualitative categories in place of weighted numerical scores.
+
+| Investment attractiveness | Meaning |
+| --- | --- |
+| `FAVORABLE` | Evidence supports a positive investment thesis and provides sufficient valuation context. |
+| `WATCHLIST` | The investment is potentially interesting, with material reservations. |
+| `UNFAVORABLE` | Supported evidence weighs against the investment. |
+| `INSUFFICIENT_DATA` | The evidence cannot support a reliable attractiveness assessment. |
+
+Rate identified investment risks as `LOW`, `MODERATE`, `HIGH`, or `UNKNOWN`. Even a `LOW` risk investment carries risk. Assess uncertainty separately through confidence, which describes evidence quality independently of the likelihood of investment success.
+
+| Assessment confidence | Meaning |
+| --- | --- |
+| `LOW` | Material gaps, stale data, or unresolved contradictions |
+| `MODERATE` | Sufficient evidence for a qualified assessment, with meaningful limitations |
+| `HIGH` | Broad, reliable, relevant, and consistent evidence |
+
+Derive the investment horizon from the thesis. Use **medium-term** for at least 1 year and less than 3 years, **long-term** for 3 to 5 years inclusive, and **extended long-term** for more than 5 years. Use **undetermined** when the evidence cannot justify a horizon.
+
+### Analysis constraints
+
+- Calculate financial indicators deterministically in Python. Use LLMs for interpretation, qualitative reasoning, and synthesis.
+- Preserve input values, reporting periods, units, formulas, and evidence. Leave missing values unset, and use zero only when the input supports it. Mark mathematically invalid or economically inappropriate indicators as unavailable.
+- Require a reliable price and sufficient supporting evidence for a definitive attractiveness assessment. Exclude unsupported target prices, profit probabilities, and numerical investment scores.
+- Interpret indicators in the context of the company's business and industry. Flag cases where the general methodology is inappropriate, particularly financial institutions and other specialized industries.
+
+### Evaluation
+
+Initially focus on non-financial operating companies. Use the same cases and freeze input snapshots and document versions for reproducibility. The four variants in [Phase 10](../plan.md#phase-102--comparative-evaluation) are a plain LLM, a single agent without RAG, a single agent with RAG, and the complete multi-agent workflow with RAG. Compare factual and calculation correctness, source attribution and evidence quality, risk coverage, unsupported claims, report completeness, execution time, and cost.
 
 Portfolio monitoring, screening, and trading are outside the TEG MVP. See [architecture](architecture.md) for the implementation and current status.
