@@ -6,8 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.database.connection import database_status
-from app.models.schemas import CompanyListing, DependencyStatus, HealthResponse, StatusResponse
+from app.models.schemas import CompanyListing, CompanySnapshot, DependencyStatus, HealthResponse, StatusResponse
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
+from app.services.company_snapshot import CompanySnapshotService, SnapshotLookupError, get_company_snapshot_service
 from app.tools.sec_edgar import SecCatalogUnavailable
 
 router = APIRouter()
@@ -40,6 +41,24 @@ def resolve_company(
             },
         )
     return matches[0]
+
+
+@router.get("/api/v1/companies/snapshot", response_model=CompanySnapshot, tags=["companies"])
+def company_snapshot(
+    query: Annotated[str, Query(min_length=1, max_length=200)],
+    service: Annotated[CompanySnapshotService, Depends(get_company_snapshot_service)],
+) -> CompanySnapshot:
+    """Gather a sourced market and financial snapshot for a verified listing."""
+    try:
+        return service.gather(query)
+    except SnapshotLookupError as exc:
+        status_code = {"invalid_query": 422, "unknown_listing": 404, "ambiguous_listing": 409}[exc.code]
+        detail = {"code": exc.code, "message": str(exc)}
+        if exc.matches:
+            detail["matches"] = [match.model_dump() for match in exc.matches]
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+    except SecCatalogUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 def _configuration_state(value: str) -> str:
