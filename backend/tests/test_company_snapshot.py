@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -96,6 +97,12 @@ def test_name_ticker_and_cli_use_the_same_snapshot(snapshot_api, capsys, cover_e
     )
     assert price["evidence"]["url"].endswith("/AAPL/prev?adjusted=false")
     assert by_name["issues"] == []
+    # This income-only extract has no balances, but the filing date boundary is known.
+    assert len(by_name["financial_health"]) == 4
+    for result in by_name["financial_health"]:
+        assert result["period_end"] == "2024-09-28"
+        assert result["status"] == "unavailable" and result["value"] is None
+        assert result["reason"]
 
     # Cross-checked against Item 8, Consolidated Statements of Operations, Apple FY2024 Form 10-K.
     assert {fact["metric"]: fact["value"] for fact in by_name["financial_facts"]} == {
@@ -180,3 +187,28 @@ def test_company_facts_cik_mismatch_preserves_price(snapshot_api):
     assert snapshot["closing_price"]["ticker"] == "AAPL"
     assert snapshot["financial_facts"] == []
     assert snapshot["issues"][0]["code"] == "company_facts_unavailable"
+    assert snapshot["financial_health"] == []
+
+
+def test_snapshot_health_reuses_one_sec_response(snapshot_api, capsys):
+    api, calls, overrides = snapshot_api
+    payload = json.loads((FIXTURES / "sec-apple-company-facts.json").read_bytes())
+    balances = json.loads((FIXTURES / "sec-apple-balance-sheet.json").read_bytes())
+    payload["facts"]["us-gaap"].update(balances["facts"]["us-gaap"])
+    path = "/api/xbrl/companyfacts/CIK0000320193.json"
+    overrides[path] = httpx.Response(200, json=payload)
+
+    snapshot = api.get("/api/v1/companies/snapshot", params={"query": "AAPL"}).json()
+    assert calls.count(path) == 1
+    assert cli.main(["AAPL"]) == 0
+    results = snapshot["financial_health"]
+    assert results == json.loads(capsys.readouterr().out)["financial_health"]
+    assert all(r["value"] is None and "ShortTermBorrowings" in r["reason"] for r in results[:3])
+    ratio = results[3]
+    assert ratio["metric"] == "current_ratio"
+    assert Decimal(ratio["value"]) == Decimal(152987) / 176392
+    assert ratio["period_end"] == "2024-09-28"
+    for fact, tag in zip(ratio["inputs"], ["AssetsCurrent", "LiabilitiesCurrent"], strict=True):
+        assert fact["report_date"] == ratio["period_end"]
+        assert fact["evidence"]["accession_number"] == "0000320193-24-000123"
+        assert fact["evidence"]["locator"].endswith(f"us-gaap:{tag}")

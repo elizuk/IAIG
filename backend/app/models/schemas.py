@@ -215,6 +215,7 @@ class CompanySnapshot(BaseModel):
     instrument_verification: InstrumentVerification | None = None
     closing_price: ClosingPrice | None = None
     financial_facts: list[FinancialFact] = Field(default_factory=list)
+    financial_health: list[FinancialIndicator] = Field(default_factory=list)
     issues: list[DataIssue] = Field(default_factory=list)
 
 

@@ -267,6 +267,41 @@ def test_health_values_sources_and_no_double_counting(complete_balances):
         assert result.formula
 
 
+@pytest.mark.parametrize(
+    "metric, amount, expected",
+    [
+        ("shareholders_equity", 50, [100, -25, 2, Decimal("1.5")]),
+        ("shareholders_equity", 0, [100, -25, None, Decimal("1.5")]),
+        ("shareholders_equity", -50, [100, -25, None, Decimal("1.5")]),
+        ("current_liabilities", 0, [100, -25, Decimal("1.25"), None]),
+        ("cash_and_cash_equivalents", None, [100, None, Decimal("1.25"), Decimal("1.5")]),
+    ],
+)
+def test_health_for_selected_reporting_date(complete_balances, metric, amount, expected):
+    facts, issues = complete_balances
+    target = next(f for f in facts if f.metric == metric)
+    if amount is None:
+        facts.remove(target)
+    else:
+        target.value = Decimal(amount)
+    results = calculate_financial_health(facts, issues, report_date=FILING.report_date)
+    assert [r.value for r in results] == expected
+    for result in results:
+        assert result.period_end == FILING.report_date
+        assert all(f.evidence.url == FILING.url for f in result.inputs)
+        if result.value is None:
+            assert result.reason
+
+
+def test_consistent_balances_from_wrong_year_are_rejected(complete_balances):
+    end = date(2025, 9, 27)
+    results = calculate_financial_health(*complete_balances, report_date=end)
+    for result in results:
+        assert result.value is None and result.reason
+        assert result.period_end == end
+        assert all(f.report_date == FILING.report_date for f in result.inputs)
+
+
 def test_explicit_zero_debt(complete_balances):
     for fact in complete_balances[0]:
         if fact.metric in (

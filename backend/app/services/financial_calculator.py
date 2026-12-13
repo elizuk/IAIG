@@ -46,8 +46,10 @@ def _balance_error(
 def calculate_financial_health(
     facts: list[BalanceSheetFact],
     limitations: dict[BalanceSheetMetric, str],
+    *,
+    report_date: date | None = None,
 ) -> list[FinancialIndicator]:
-    """Consume both outputs of normalize_balance_sheet_facts for one annual filing."""
+    """Keep the selected filing date boundary even when all balances are absent."""
     debt = ("short_term_borrowings", "long_term_debt_current", "long_term_debt_noncurrent")
     results = []
     for metric, required, formula, unit in (
@@ -74,6 +76,8 @@ def calculate_financial_health(
         inputs = [f for name in required for f in facts if f.metric == name]
         dates = {f.report_date for f in inputs or facts}
         reason = _balance_error(inputs, required, limitations)
+        if report_date is not None and any(f.report_date != report_date for f in inputs):
+            reason = "Balance date differs from the selected reporting date."
         value = None
         if reason is None and unit == "ratio" and inputs[-1].value <= 0:
             reason = f"{required[-1]} must be positive."
@@ -97,7 +101,7 @@ def calculate_financial_health(
                 metric=metric,
                 value=value,
                 unit=unit,
-                period_end=next(iter(dates)) if len(dates) == 1 else None,
+                period_end=report_date or (next(iter(dates)) if len(dates) == 1 else None),
                 formula=formula,
                 inputs=inputs,
                 status="unavailable" if reason else "available",

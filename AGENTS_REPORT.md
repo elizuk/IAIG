@@ -16,3 +16,7 @@ The team selected the SEC catalog for company identification and API providers f
 ## CI verification
 
 Codex verified the upstream action tags, pinned the existing workflow actions and Ruff, and checked that the pending Python formatting preserved syntax trees. Local Python 3.14.11 verification passed all 147 backend tests with provider credentials and the Qdrant URL cleared. Ruff lint, formatting and Compose validation passed. The [push run](https://github.com/elizuk/IAIG/actions/runs/49119455027) succeeded. Pull request execution remains unverified.
+
+## Financial health integration
+
+Codex connected the existing calculator to the shared snapshot service and added reporting-date and API/CLI evidence checks. All 154 offline backend tests passed, along with Ruff lint, formatting and Compose validation.

@@ -22,7 +22,7 @@ flowchart TD
     Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
     Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
     Market --> Facts["SEC Company Facts by CIK"]
-    Facts -->|"Payload available"| Normalize["Normalize annual USD facts for selected 10-K"]
+    Facts -->|"Payload available"| Normalize["Normalize annual facts and calculate financial health for the selected 10-K"]
     Facts -->|"Request or validation failed"| Output["Return snapshot with available data and issues"]
     Normalize --> Output
 ```
@@ -47,7 +47,7 @@ Failed verification retains catalog identity and available cover evidence with a
 
 ### Financial processing
 
-**Integrated acquisition** normalizes only the selected filing's annual revenue, net income and operating income. **Standalone helpers** prepare historical periods and the latest balance sheet. All indicator calculations run independently of the API, CLI and LangGraph workflow and require no closing price.
+**Integrated acquisition** uses one Company Facts response for annual revenue, net income, operating income and the latest balance sheet. FastAPI and the CLI include financial health calculations even when the closing price is missing. Profitability and historical performance remain standalone. LangGraph does not yet consume the snapshot.
 
 Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
 
@@ -67,7 +67,9 @@ Margins require matching annual periods and filing references. Comparisons retai
 
 #### Financial health
 
-`normalize_balance_sheet_facts(payload, filing)` selects instant observations without a start date for the latest annual filing. Only equity may be negative. Pass the returned facts and metric-specific limitations to `calculate_financial_health(facts, limitations)`. Each result independently requires one unrestricted USD fact per input with a common reporting date, known fiscal year, accession, filing date and filing URL.
+`normalize_balance_sheet_facts` selects instant observations for the latest annual filing. Only equity may be negative. The snapshot service passes balances, limitations and the selected reporting date to `calculate_financial_health`. Each result requires one supported USD fact per input matching that date, with a common known fiscal year, accession, filing date and filing URL.
+
+`CompanySnapshot.financial_health` contains four results in the order below when Company Facts is available. Otherwise the list is empty. Indicator limitations appear on each affected result and leave acquisition issues and CLI exit codes unchanged.
 
 | Indicator | Calculation |
 | --- | --- |
@@ -91,7 +93,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Request and validate one unadjusted Massive daily close |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
-| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Standalone profitability, historical performance and financial health calculations |
+| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Snapshot financial health and standalone profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
