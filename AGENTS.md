@@ -11,7 +11,7 @@
 
 ## Verification
 
-- Follow the [README setup and test instructions](README.md#run-and-test-locally). Run the backend suite and use fixed responses for provider tests.
-- Run `docker compose config --quiet` from the repository root for Compose changes.
+- Follow the [README setup](README.md#run-and-test-locally). Run `python -m pytest -q` from `backend/` with fixed provider responses and no live services.
+- From the repository root run `ruff check backend frontend`, `ruff format --check backend frontend` and `docker compose config --quiet`. Keep formatting separate from functional changes.
 - For startup or networking changes, run `docker compose up --build --wait` and check `GET /health`.
 - For lookup changes, check a name and ticker that resolve to the same listing, plus an unknown or ambiguous input. For report changes, check known figures and sources and a case with missing evidence.

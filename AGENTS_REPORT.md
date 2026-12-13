@@ -12,3 +12,7 @@ This is a historical record. The startup checks, Claude Code verification status
 ## Company search
 
 The team selected the SEC catalog for company identification and API providers for financial and price data. The original report attributes the company search and endpoint tests with fixed SEC responses to Codex. It records 14 passing backend tests in a container without network access, including ambiguous names and catalog failures. This section predates the current acquisition snapshot and its tests.
+
+## CI verification
+
+Codex verified the upstream action tags, pinned the existing workflow actions and Ruff, and checked that the pending Python formatting preserved syntax trees. Local Python 3.14.11 verification passed all 147 backend tests with provider credentials and the Qdrant URL cleared. Ruff lint, formatting and Compose validation passed. The [push run](https://github.com/elizuk/IAIG/actions/runs/49119455027) succeeded. Pull request execution remains unverified.

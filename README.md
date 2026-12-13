@@ -59,7 +59,7 @@ python -m venv .venv
 Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in PowerShell. If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` below.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
@@ -72,6 +72,18 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
+
+### Quality checks
+
+With the backend environment active, run these checks from the repository root.
+
+```bash
+ruff check backend frontend
+ruff format --check backend frontend
+docker compose config --quiet
+```
+
+[GitHub Actions CI](.github/workflows/ci.yml) runs these checks and the full offline backend suite on Ubuntu with Python 3.14 on pushes, pull requests and manual runs. Use `ruff format backend frontend` to apply formatting separately.
 
 ## CLI and API verification
 
