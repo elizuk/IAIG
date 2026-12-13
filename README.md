@@ -46,7 +46,7 @@ compose.yaml      backend, frontend, and qdrant
 - Docker Engine with Docker Compose v2
 - Free local ports 8000, 8501, and 6333
 
-Python on the host is needed only to run the backend tests outside Docker.
+Python on the host is needed to run the backend tests or CLI outside Docker.
 
 ## Environment
 
@@ -56,7 +56,7 @@ Copy the template and edit the copy. `.env` stays on the machine and is ignored 
 cp .env.example .env
 ```
 
-Leave `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, and `MARKET_DATA_API_KEY` empty until those integrations are chosen. The API still starts. Compose always sets `QDRANT_URL` and `DATABASE_PATH` for the backend, and `BACKEND_URL` for the frontend, so those values inside the containers stay on the Compose network.
+Leave `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, and `EMBEDDING_MODEL` empty until those integrations are chosen. Set `MARKET_DATA_API_KEY` to a Massive key with access to US stock daily bars to include a closing price in the snapshot. The API starts with these settings empty. Compose always sets `QDRANT_URL` and `DATABASE_PATH` for the backend, and `BACKEND_URL` for the frontend, so those values inside the containers stay on the Compose network.
 
 Set `SEC_USER_AGENT` to your team name and a real contact email before using SEC EDGAR. The placeholder value is `InvestmentAssistant contact@example.com`.
 
@@ -74,8 +74,24 @@ Then open:
 - API health: http://127.0.0.1:8000/health
 - API status: http://127.0.0.1:8000/api/v1/status
 - Company lookup: http://127.0.0.1:8000/api/v1/companies/resolve?query=AAPL
+- Company data snapshot: http://127.0.0.1:8000/api/v1/companies/snapshot?query=AAPL
 
 The UI shows whether the backend health check succeeded. Qdrant is also reachable on this machine at http://127.0.0.1:6333. That binding is limited to localhost.
+
+## UC1 data snapshot from the console
+
+From `backend/` with the project environment active, pass one ticker or a quoted company name.
+
+```bash
+python -m app.cli AAPL
+python -m app.cli "Apple Inc."
+```
+
+In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root.
+
+The JSON contains the SEC registrant, catalog listing, instrument verification, dated closing price, annual financial facts and source references. Decimal amounts are JSON strings. A partial response retains available data and lists failures in `issues`. The console exits with 0 for a complete snapshot, 1 for an incomplete snapshot or catalog outage, and 2 for invalid, unknown or ambiguous input. The HTTP snapshot returns 200 with `issues` for resolved listings with incomplete data. It returns 404 for an unknown listing, 409 for multiple listings, 422 for invalid input and 503 for an unavailable catalog.
+
+See [UC1 acquisition rules](docs/uc1.md#data-acquisition) and the [provider fixtures](backend/tests/fixtures/README.md).
 
 ## Logs
 

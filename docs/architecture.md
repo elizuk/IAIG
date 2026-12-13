@@ -27,6 +27,7 @@ The API listens on `0.0.0.0:8000` inside the container and is published on the h
 - `GET /health` returns `{"status": "ok"}` when the process is up.
 - `GET /api/v1/status` reports the environment and whether SQLite, Qdrant, the LLM, embeddings, and market data are configured. It checks SQLite locally. It does not call Qdrant or an external API.
 - `GET /api/v1/companies/resolve?query=AAPL` resolves a name or ticker through the SEC catalog. The backend downloads it on demand, reuses it in memory for 24 hours, and keeps the last successful copy if a refresh fails.
+- `GET /api/v1/companies/snapshot?query=AAPL` runs the same acquisition service as `python -m app.cli AAPL` from `backend/`. It returns company and instrument identities, price, financial facts and issues.
 
 Startup creates the SQLite file. Missing provider keys do not stop the process.
 
@@ -70,7 +71,7 @@ RAG is part of the backend package:
 - `rag/embeddings.py` selects an embedding provider from `EMBEDDING_PROVIDER` and `EMBEDDING_MODEL`. No model is loaded yet.
 - `rag/retriever.py` will query the `documents` collection in Qdrant.
 
-`tools/sec_edgar.py` fetches the company catalog. Filing retrieval and `tools/market_data.py` are still placeholders. Neither client runs during startup.
+`services/company_snapshot.py` resolves the listing through the catalog and confirms eligibility from the latest original 10-K cover page. `tools/sec_edgar.py` fetches the catalog, submissions, filing HTML and raw Company Facts. `services/financial_facts.py` normalizes supported annual XBRL facts in Python. `tools/market_data.py` fetches and validates the Massive closing price. Both clients run on demand. The analytical workflow is still a scaffold.
 
 ## Future migration
 
@@ -78,7 +79,6 @@ These changes fit the current layout when the MVP needs them:
 
 - Choose an LLM adapter behind `LLMProvider`, including a local runtime such as Ollama, by reading `LLM_PROVIDER`.
 - Choose an embedding model behind `EmbeddingProvider` and implement chunking plus Qdrant upserts in the existing RAG modules.
-- Implement SEC EDGAR and a market-data client behind the current tool classes.
 - Move from SQLite to PostgreSQL by supplying a PostgreSQL URL and installing the matching driver. Table models and session code stay in `backend/app/database`.
 - Fill `evaluation/` with fixtures once the agents produce real findings.
 
