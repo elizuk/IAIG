@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -117,6 +117,29 @@ class FinancialFact(BaseModel):
     fiscal_year: int
     fiscal_period: Literal["FY"]
     evidence: Evidence
+
+
+class FinancialIndicator(BaseModel):
+    """One profitability result with the reported facts considered for it."""
+
+    metric: Literal["net_profit_margin", "operating_margin"]
+    value: Decimal | None = Field(allow_inf_nan=False)
+    unit: Literal["%"] = "%"
+    period_start: date | None = None
+    period_end: date | None = None
+    formula: str
+    inputs: list[FinancialFact]
+    status: Literal["available", "unavailable"]
+    reason: str | None = None
+
+    @model_validator(mode="after")
+    def validate_result(self) -> "FinancialIndicator":
+        if self.status == "available":
+            if self.value is None or self.reason is not None:
+                raise ValueError("Available indicators require a value and no reason")
+        elif self.value is not None or not (self.reason or "").strip():
+            raise ValueError("Unavailable indicators require a reason and no value")
+        return self
 
 
 class DataIssue(BaseModel):

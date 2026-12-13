@@ -114,13 +114,13 @@ Build a deterministic financial analysis layer.
 - [x] Normalize annual USD revenue, net income, and operating income.
 - [x] Identify missing and conflicting financial facts.
 - [x] Link reported financial facts to Evidence.
-- [ ] Define a model for calculated financial indicators.
-- [ ] Implement the initial financial calculator.
-- [ ] Calculate net profit margin.
-- [ ] Calculate operating profit margin.
-- [ ] Preserve periods, units, formulas, and input evidence for calculated indicators.
-- [ ] Handle missing inputs and invalid denominators.
-- [ ] Write calculation-correctness tests.
+- [x] Define a model for calculated financial indicators.
+- [x] Implement the initial financial calculator.
+- [x] Calculate net profit margin.
+- [x] Calculate operating profit margin.
+- [x] Preserve periods, units, formulas, and input evidence for calculated indicators.
+- [x] Handle missing inputs and invalid denominators.
+- [x] Write calculation-correctness tests.
 
 **Checkpoint:** Calculate and verify profitability indicators using the existing CompanySnapshot.
 

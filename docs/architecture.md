@@ -29,6 +29,12 @@ flowchart TD
 
 The market and financial requests run sequentially after verification. A handled market error still leads to the Company Facts request. If Company Facts cannot be fetched, the service skips normalization and returns the price, if available, with a financial-data issue.
 
+### Profitability calculator
+
+[`calculate_profitability(snapshot)`](../backend/app/services/financial_calculator.py) is implemented as a standalone Python function. The CLI, API and analytical workflow do not yet call it. It reads one snapshot without requiring a closing price and returns net profit margin followed by operating margin. Each calculation divides the corresponding income by positive revenue and multiplies by 100 using Decimal arithmetic.
+
+Each margin requires exactly one fact per input with matching USD units, fiscal dates, fiscal year, annual period, accession number, filing date and filing URL. Missing, duplicate or incompatible inputs affect only the margins that depend on them. Zero income and losses are valid.
+
 ### Module responsibility map
 
 | Module | Responsibility today |
@@ -55,6 +61,7 @@ The market and financial requests run sequentially after verification. A handled
 | `InstrumentIdentity` | A ticker, exchange and `common_stock` type appear only after the acquisition service accepts the cover evidence. The parser's `confirmed` status describes the title classification. The service also checks the exchange and incorporation. |
 | `ClosingPrice` | The normalized quote contains the listing ticker, positive finite decimal close, USD currency, New York session date and provider evidence. The source URL identifies the endpoint and omits the key. |
 | `FinancialFact` | A reported revenue, net income or operating income amount. The model carries USD, fiscal start and end dates, fiscal year, `FY` and filing evidence. The normalizer takes the raw SEC payload and the selected `FilingReference`. |
+| `FinancialIndicator` | Each `net_profit_margin` or `operating_margin` retains its formula, percent unit, identifiable fiscal dates and all candidate input facts with their evidence. An `available` result has a finite Decimal value. An `unavailable` result has a null value and a reason. |
 | `Evidence` | Source name and URL, with optional accession number, filing date and locator. SEC financial facts point to Item 8 and the selected XBRL tag. |
 | `CompanySnapshot`, `DataIssue` | The snapshot carries gathering time in UTC, the company and listing, optional instrument verification, instrument and price, a list of financial facts, and a list of issues. Each issue identifies its component, code and message, with an optional financial metric. |
 
