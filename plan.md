@@ -21,13 +21,28 @@ The user provides a company name or ticker. The system gathers financial and mar
 
 Portfolio monitoring, screening, automated trading, and order execution are outside the TEG MVP.
 
+### TEG assessment
+
+**Final presentation on January 23, 2027 · 100 points**
+
+| Criterion | Points | Where to demonstrate it |
+| --- | ---: | --- |
+| Problem and concept | 10 | Phase 0 and UC1 |
+| Basic GenAI techniques | 10 | Phase 4 prompts, model settings and structured responses |
+| Advanced GenAI techniques | 20 | Phases 4–7 tool calls, RAG and agent collaboration |
+| Evaluation and limitations | 10 | Phase 10 comparative results and failure analysis |
+| Code and architecture quality | 20 | Architecture, tests and CI across Phases 1–9 and 10.3 |
+| Teamwork | 10 | Task ownership and reviewed pull requests throughout |
+| Business pitch | 10 | Phase 10.4, five minutes |
+| Live technical demonstration | 10 | Phase 10.4, approximately ten minutes |
+
 ---
 
 ## Phase 0 – Project Decisions
 
 Establish the project scope, analytical methodology, and technology decisions.
 
-- [ ] Verify the formal TEG requirements and deliverables.
+- [ ] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
 - [x] Define UC1 and its acceptance criteria.
 - [x] Limit UC1 to supported common stocks of US-incorporated companies.
 - [x] Select a modular monolith architecture.
@@ -40,8 +55,8 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Define the investment analysis methodology.
 - [x] Define the required financial metrics.
 - [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
-- [ ] Select an LLM provider and model before Phase 4.
-- [ ] Select an embedding provider and model before Phase 5.
+- [ ] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
+- [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
 
 **Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.
 
@@ -52,6 +67,7 @@ Establish the project scope, analytical methodology, and technology decisions.
 Prepare a shared and reproducible development environment.
 
 - [x] Create a Git repository.
+- [ ] Verify anonymous read access to the public [GitHub repository](https://github.com/elizuk/IAIG) after checking for secrets.
 - [x] Prepare the project directory structure.
 - [x] Configure Python and initial dependency management.
 - [x] Prepare backend and frontend Dockerfiles.
@@ -66,12 +82,10 @@ Prepare a shared and reproducible development environment.
 - [x] Prepare the LangGraph workflow scaffold.
 - [x] Prepare the initial architecture documentation.
 - [x] Define coding-agent instructions in `AGENTS.md`.
-- [ ] Configure Ruff.
+- [ ] Configure Ruff and verify GitHub Actions CI runs linting and offline automated tests on pull requests without provider credentials.
 - [ ] Verify consistent application logging.
 - [ ] Establish reproducible dependency versions.
-- [ ] Verify startup on every team member's computer.
-
-**Optional:** Migrate dependency management to uv and introduce CI if required or beneficial.
+- [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
 
 **Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.
 
@@ -196,12 +210,12 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.1 – LLM Integration
 
-- [ ] Select the LLM provider and model if not already selected.
 - [ ] Implement the existing LLM provider interface.
-- [ ] Configure model parameters through environment settings.
-- [ ] Support structured model responses.
+- [ ] Version prompt templates in the repository and track the prompt revision used by each run.
+- [ ] Configure and explain model parameters, including output limits and temperature where supported.
+- [ ] Validate structured model outputs against Pydantic schemas and handle invalid responses.
 - [ ] Handle model errors and timeouts.
-- [ ] Record model usage, execution time, and available token counts.
+- [ ] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
 - [ ] Test the provider using mocked responses.
 
 ### Phase 4.2 – Fundamental Agent
@@ -211,7 +225,7 @@ Build the first analytical workflow using real financial data.
 - [ ] Implement the Fundamental agent.
 - [ ] Provide access to financial facts and calculated indicators.
 - [ ] Provide access to data quality information.
-- [ ] Implement tool calling.
+- [ ] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
 - [ ] Introduce tool-call and execution limits.
 - [ ] Validate structured agent results.
 - [ ] Prevent unsupported numerical claims from being presented as verified facts.
@@ -246,7 +260,6 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 
 ### Phase 5.2 – Embeddings and Indexing
 
-- [ ] Select the embedding provider and model if not already selected.
 - [ ] Implement the existing embedding provider interface.
 - [ ] Configure the Qdrant collection.
 - [ ] Implement the document ingestion pipeline.
@@ -264,7 +277,7 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 - [ ] Return relevant fragments with source metadata.
 - [ ] Link retrieved fragments to Evidence.
 - [ ] Implement the `search_company_documents` agent tool.
-- [ ] Integrate document retrieval into the Fundamental agent.
+- [ ] Have the LLM invoke retrieval and ground its answer in cited filing passages.
 - [ ] Expand retrieval to relevant 10-Q filings.
 - [ ] Test retrieval quality and source attribution.
 - [ ] Test resistance to document-based prompt injection.
@@ -322,7 +335,7 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [ ] Extend the shared workflow state.
 - [ ] Provide one consistent AnalysisContext to all analytical agents.
 - [ ] Define tool access for each agent.
-- [ ] Integrate the implemented Fundamental, Market, and Risk agents.
+- [ ] Run LLM-driven Fundamental, Market and Risk agents in parallel through LangGraph.
 - [ ] Merge agent findings and evidence safely.
 - [ ] Handle failures and partial results from individual agents.
 - [ ] Enforce workflow execution limits.
@@ -376,7 +389,7 @@ Enable agent collaboration and produce the final investment report.
 - [ ] Handle insufficient evidence.
 - [ ] Validate the final report and its references.
 - [ ] Expose the complete report through the CLI.
-- [ ] Test the end-to-end multi-agent workflow.
+- [ ] Verify a real multi-agent trace from parallel analysis through Reviewer and Decision to the final report.
 
 **Optional:** Introduce one bounded correction round based on reviewer findings.
 
@@ -428,7 +441,7 @@ Complete the minimal Streamlit user interface.
 - [ ] Display analysis history.
 - [ ] Allow users to open previous reports.
 - [ ] Allow JSON report export.
-- [ ] Test the complete user workflow.
+- [ ] Automate the complete UC1 E2E test through Streamlit and FastAPI with fixed provider responses. Submit a name or ticker, inspect the report and sources, then reopen the saved report.
 
 **Definition of Done:** The user can perform an investment analysis, inspect its sources, and revisit historical reports without interacting with the code.
 
@@ -461,7 +474,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Compare unsupported claims.
 - [ ] Compare report completeness.
 - [ ] Compare execution time and cost.
-- [ ] Document experimental conditions and results.
+- [ ] Compare all four variants on the same frozen cases, preferably in LangSmith. Link results to traces, prompt revisions, model versions and parameters.
 - [ ] Identify limitations and failure patterns.
 
 ### Phase 10.3 – Reliability and Security
@@ -473,10 +486,9 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Test provider outages.
 - [ ] Test LLM and individual agent failures.
 - [ ] Test prompt injection through external documents.
-- [ ] Verify secret handling.
+- [ ] Perform a final secret review of tracked files, Git history, CI logs, traces and demo materials before delivery.
 - [ ] Verify execution and cost limits.
-- [ ] Run the full automated test suite.
-- [ ] Perform end-to-end testing through Docker Compose.
+- [ ] Run offline unit and integration tests and verify the Phase 9 E2E scenario through Docker Compose. Record the final CI result.
 
 ### Phase 10.4 – Documentation and Delivery
 
@@ -487,8 +499,10 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Document the RAG pipeline.
 - [ ] Document the evaluation methodology and results.
 - [ ] Prepare startup and configuration instructions.
-- [ ] Prepare the project demonstration.
-- [ ] Verify compliance with formal TEG requirements.
+- [ ] Check coding-agent instructions and configuration against the repository and audit [AGENTS_REPORT.md](AGENTS_REPORT.md) for accurate usage, corrections and verification claims.
+- [ ] Rehearse a five-minute business pitch covering the user problem, solution, value and limitations.
+- [ ] Rehearse an approximately ten-minute live technical demonstration of UC1, cited evidence, tool calls, RAG, agent traces and evaluation findings.
+- [ ] Match each assessment criterion to delivery evidence and confirm formal submission requirements.
 
 **Definition of Done:** A functional, evaluated, reproducible, and documented TEG project.
 
@@ -515,14 +529,14 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 For each implementation increment:
 
-1. Discuss the functionality and its purpose.
+1. Assign a team owner to the task and agree on its purpose.
 2. Agree on the expected behavior and technical approach.
 3. Inspect the existing implementation.
 4. Define one bounded task for the coding agent.
 5. Define acceptance criteria and required tests.
 6. Implement the task.
 7. Review the changes, tests, and known limitations.
-8. Update documentation and the project checklist.
-9. Commit and push verified changes.
+8. Update documentation and mark only verified checklist items complete.
+9. Open a pull request linked to the task. Record another team member's review and resolve feedback before merging.
 
 Do not implement unrelated features or make substantial architectural changes without prior agreement.
