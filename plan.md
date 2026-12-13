@@ -128,11 +128,11 @@ Build a deterministic financial analysis layer.
 
 - [x] Define rules for comparable fiscal periods and historical disclosures.
 - [x] Extend annual normalization to the previous two fiscal years where available.
-- [ ] Calculate year-over-year revenue growth.
-- [ ] Calculate net income and operating income changes.
-- [ ] Calculate historical profitability margins.
-- [ ] Handle losses, negative comparison bases, and non-comparable periods.
-- [ ] Test historical normalization and calculations.
+- [x] Calculate year-over-year revenue growth.
+- [x] Calculate net income and operating income changes.
+- [x] Calculate historical profitability margins.
+- [x] Handle losses, negative comparison bases, and non-comparable periods.
+- [x] Test historical normalization and calculations.
 
 **Checkpoint:** Produce a comparable financial history covering up to three fiscal years.
 

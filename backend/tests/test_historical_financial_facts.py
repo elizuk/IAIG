@@ -1,9 +1,13 @@
 """Synthetic annual filings and Company Facts for a calendar-year issuer."""
 
+from copy import deepcopy
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
+from app.models.schemas import DataIssue
+from app.services.financial_calculator import calculate_historical_performance
 from app.services.financial_facts import (
     normalize_annual_facts,
     normalize_historical_facts,
@@ -128,3 +132,129 @@ def test_adjacent_report_dates_alone_do_not_establish_continuity(change):
     history = normalize_historical_facts(payload, LATEST, FILINGS)
     assert [i.code for i in history[PRIOR.report_date][1]] == ["nonconsecutive_periods"]
     assert history[OLDEST.report_date][1] == []
+
+
+@pytest.fixture
+def history():
+    payload = company_facts()
+    for tag, amounts in [
+        ("Revenues", [120, 100, 200]),
+        ("NetIncomeLoss", [12, -10, 0]),
+        ("OperatingIncomeLoss", [-6, 20, -40]),
+    ]:
+        rows = payload["facts"]["us-gaap"][tag]["units"]["USD"]
+        for row, value in zip(rows, amounts, strict=True):
+            row["val"] = value
+    return normalize_historical_facts(payload, LATEST, FILINGS)
+
+
+def test_three_year_performance_in_reporting_order(history):
+    before = deepcopy(history)
+    results = calculate_historical_performance(history)
+    assert history == before
+    assert calculate_historical_performance(dict(reversed(history.items()))) == results
+    margins = ["net_profit_margin", "operating_margin"]
+    changes = ["revenue_growth_yoy", "net_income_change", "operating_income_change"]
+    assert [r.metric for r in results] == (margins + changes) * 2 + margins
+    assert [r.value for r in results] == [10, -5, 20, 22, -26, -10, 20, -50, -10, 60, 0, -20]
+    assert [r.unit for r in results] == ["%", "%", "%", "USD", "USD"] * 2 + ["%", "%"]
+    for index, result in enumerate(results):
+        filing = FILINGS[index // 5]
+        assert result.status == "available" and result.reason is None
+        assert result.period_end == filing.report_date
+        assert result.period_start == date(filing.report_date.year, 1, 1)
+        if result.metric in margins:
+            assert result.comparison_period_start is result.comparison_period_end is None
+            assert all(f.period_end == result.period_end for f in result.inputs)
+        else:
+            previous = FILINGS[index // 5 + 1]
+            assert result.comparison_period_start == date(previous.report_date.year, 1, 1)
+            assert result.comparison_period_end == previous.report_date
+            for fact, source in zip(result.inputs, [filing, previous], strict=True):
+                assert fact.evidence.accession_number == source.accession_number
+                assert fact.evidence.filed_on == source.filed_on
+                assert fact.evidence.url == source.url
+    assert results[2].formula == "(current_revenue - previous_revenue) / previous_revenue * 100"
+    assert results[3].formula == "current_net_income - previous_net_income"
+
+
+def assert_unavailable(results):
+    assert results
+    assert all(r.status == "unavailable" and r.value is None and r.reason for r in results)
+
+
+@pytest.mark.parametrize("current, previous, expected", [
+    (100, 0, None), (100, -1, None), (-1, 100, None), (0, 100, -100),
+    (4, 3, Decimal(100) / 3),
+])
+def test_growth_bases_do_not_affect_income_changes(history, current, previous, expected):
+    history[LATEST.report_date][0][0].value = Decimal(current)
+    history[PRIOR.report_date][0][0].value = Decimal(previous)
+    results = calculate_historical_performance(history)
+    if expected is None:
+        assert_unavailable([results[2]])
+    else:
+        assert results[2].value == expected
+    assert [r.value for r in results[3:5]] == [22, -26]
+
+
+@pytest.mark.parametrize("problem", ["missing", "duplicate", "conflict", "unit", "filing"])
+def test_net_income_problem_is_local_to_dependent_results(history, problem):
+    facts, _ = history[PRIOR.report_date]
+    net = facts[1]
+    if problem == "missing":
+        facts.remove(net)
+    elif problem == "unit":
+        net.unit = "EUR"
+    elif problem == "filing":
+        net.evidence.accession_number = None
+    else:
+        extra = net.model_copy(deep=True)
+        if problem == "conflict":
+            extra.value += 1
+        facts.append(extra)
+    results = calculate_historical_performance(history)
+    assert_unavailable([results[i] for i in (3, 5, 8)])
+    assert [i for i, r in enumerate(results) if r.status == "unavailable"] == [3, 5, 8]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("fiscal_year", 2025),
+    ("period_start", date(2024, 1, 2)),
+    ("period_end", date(2024, 12, 30)),
+    ("period_start", date(2024, 10, 1)),
+])
+def test_comparison_checks_each_metrics_dates(history, field, value):
+    setattr(history[LATEST.report_date][0][0], field, value)
+    results = calculate_historical_performance(history)
+    assert_unavailable([results[2]])
+    assert results[3].value == 22
+
+
+def test_gap_issue_only_blocks_pair_with_newer_year(history):
+    history[PRIOR.report_date][1].append(DataIssue(
+        component="financials", code="nonconsecutive_periods", message="Period gap."
+    ))
+    results = calculate_historical_performance(history)
+    assert_unavailable(results[2:5])
+    assert [r.value for r in results[5:10]] == [-10, 20, -50, -10, 60]
+
+
+def test_missing_year_does_not_create_growth(history):
+    del history[PRIOR.report_date]
+    results = calculate_historical_performance(history)
+    assert_unavailable(results[2:5])
+    assert results[2].comparison_period_end == OLDEST.report_date
+    assert [r.value for r in results[5:]] == [0, -20]
+    del history[OLDEST.report_date]
+    assert calculate_historical_performance(history) == results[:2]
+    assert calculate_historical_performance({}) == []
+
+
+def test_empty_middle_period_keeps_dates_and_blocks_both_comparisons(history):
+    history[PRIOR.report_date][0].clear()
+    results = calculate_historical_performance(history)
+    assert_unavailable(results[2:10])
+    assert results[2].comparison_period_end == results[5].period_end == PRIOR.report_date
+    assert results[5].period_start is None
+    assert results[0].value == 10 and results[-1].value == -20

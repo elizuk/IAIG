@@ -37,11 +37,23 @@ The standalone helpers in [financial_facts.py](../backend/app/services/financial
 
 Missing years remain gaps. The older period receives `nonconsecutive_periods` if end dates are outside 350–380 days apart, the newer period does not start the next day, or fiscal years do not advance by one. Start dates and fiscal years are checked only when facts establish them. Incomplete evidence cannot establish comparability. Coverage depends on supplied metadata and supported annual tags. These helpers fetch no archives and leave snapshot, CLI, API and profitability calculations unchanged.
 
-### Profitability calculator
+### Financial calculator
 
 [`calculate_profitability(snapshot)`](../backend/app/services/financial_calculator.py) is implemented as a standalone Python function. The CLI, API and analytical workflow do not yet call it. It reads one snapshot without requiring a closing price and returns net profit margin followed by operating margin. Each calculation divides the corresponding income by positive revenue and multiplies by 100 using Decimal arithmetic.
 
 Each margin requires exactly one fact per input with matching USD units, fiscal dates, fiscal year, annual period, accession number, filing date and filing URL. Missing, duplicate or incompatible inputs affect only the margins that depend on them. Zero income and losses are valid.
+
+`calculate_historical_performance(history)` accepts the output of `normalize_historical_facts` directly. This standalone function is also outside the CLI, API and analytical workflow. It returns a flat list of indicators, newest reporting date first. Each date has two margins in the order above. Each date except the oldest also has three comparisons against the next older date, in the order below. Three periods produce 12 results.
+
+| Metric | Formula | Unit |
+| --- | --- | --- |
+| `revenue_growth_yoy` | (current revenue − previous revenue) × 100 / previous revenue | % |
+| `net_income_change` | current net income − previous net income | USD |
+| `operating_income_change` | current operating income − previous operating income | USD |
+
+Each comparison requires one annual USD fact per side with the expected reporting date, a 350–380 day span and a documented accession number and filing date. Each side retains its own original filing. Fiscal years must advance by one, the newer year must start the day after the older year ends, and reporting dates must be 350–380 days apart. A `nonconsecutive_periods` issue on the older date blocks that pair. The calculator never skips an incomplete year to find a replacement.
+
+Revenue growth requires positive previous revenue and nonnegative current revenue. A fall to zero is −100% growth and leaves current margins unavailable. Income changes are signed dollar differences across profits, losses and zero. Unsupported calculations retain their dates where known, candidate facts and a reason. Other calculations proceed independently.
 
 ### Module responsibility map
 
@@ -69,7 +81,7 @@ Each margin requires exactly one fact per input with matching USD units, fiscal 
 | `InstrumentIdentity` | A ticker, exchange and `common_stock` type appear only after the acquisition service accepts the cover evidence. The parser's `confirmed` status describes the title classification. The service also checks the exchange and incorporation. |
 | `ClosingPrice` | The normalized quote contains the listing ticker, positive finite decimal close, USD currency, New York session date and provider evidence. The source URL identifies the endpoint and omits the key. |
 | `FinancialFact` | A reported revenue, net income or operating income amount. The model carries USD, fiscal start and end dates, fiscal year, `FY` and filing evidence. The normalizer takes the raw SEC payload and the selected `FilingReference`. |
-| `FinancialIndicator` | Each `net_profit_margin` or `operating_margin` retains its formula, percent unit, identifiable fiscal dates and all candidate input facts with their evidence. An `available` result has a finite Decimal value. An `unavailable` result has a null value and a reason. |
+| `FinancialIndicator` | Margins and changes retain the formula, unit (`%` or `USD`), current fiscal dates and all candidate facts with evidence. Comparisons add `comparison_period_start` and `comparison_period_end` where known, with current inputs before previous inputs. An `available` result has a finite Decimal value. An `unavailable` result has a null value and a reason. |
 | `Evidence` | Source name and URL, with optional accession number, filing date and locator. SEC financial facts point to Item 8 and the selected XBRL tag. |
 | `CompanySnapshot`, `DataIssue` | The snapshot carries gathering time in UTC, the company and listing, optional instrument verification, instrument and price, a list of financial facts, and a list of issues. Each issue identifies its component, code and message, with an optional financial metric. |
 

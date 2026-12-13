@@ -1,8 +1,9 @@
-"""Single-period profitability calculations from normalized annual facts."""
+"""Profitability and year-over-year changes from normalized annual facts."""
 
+from datetime import date
 from decimal import Context, DecimalException, localcontext
 
-from app.models.schemas import CompanySnapshot, FinancialFact, FinancialIndicator
+from app.models.schemas import CompanySnapshot, DataIssue, FinancialFact, FinancialIndicator
 
 
 def _input_error(revenue: list[FinancialFact], income: list[FinancialFact], name: str) -> str | None:
@@ -39,17 +40,45 @@ def _input_error(revenue: list[FinancialFact], income: list[FinancialFact], name
 
 def calculate_profitability(snapshot: CompanySnapshot) -> list[FinancialIndicator]:
     """Return net and operating margins independently, retaining all candidate facts."""
-    revenue = [f for f in snapshot.financial_facts if f.metric == "revenue"]
+    return _margins(snapshot.financial_facts)
+
+
+def _annual_error(fact: FinancialFact, end: date) -> str | None:
+    if fact.unit != "USD":
+        return "Expected USD amounts."
+    if (
+        fact.fiscal_period != "FY"
+        or fact.period_end != end
+        or not 350 <= (end - fact.period_start).days <= 380
+    ):
+        return f"Expected an annual period ending {end}."
+    if not (fact.evidence.accession_number or "").strip() or fact.evidence.filed_on is None:
+        return f"Missing filing reference for {end}."
+    return None
+
+
+def _period_start(facts: list[FinancialFact], end: date) -> date | None:
+    starts = {f.period_start for f in facts if f.period_end == end and f.period_start < end}
+    return next(iter(starts)) if len(starts) == 1 else None
+
+
+def _margins(facts: list[FinancialFact], report_date: date | None = None) -> list[FinancialIndicator]:
+    revenue = [f for f in facts if f.metric == "revenue"]
     results = []
     for metric, name in (("net_profit_margin", "net_income"), ("operating_margin", "operating_income")):
-        income = [f for f in snapshot.financial_facts if f.metric == name]
+        income = [f for f in facts if f.metric == name]
         inputs = income + revenue
-        periods = {(f.period_start, f.period_end) for f in inputs}
-        start, end = next(iter(periods)) if len(periods) == 1 else (None, None)
-        if start is not None and start >= end:
-            start = end = None
-
         reason = _input_error(revenue, income, name)
+        if report_date is not None:
+            end = report_date
+            start = _period_start(inputs or facts, end)
+            if reason is None:
+                reason = _annual_error(revenue[0], end)
+        else:
+            periods = {(f.period_start, f.period_end) for f in inputs}
+            start, end = next(iter(periods)) if len(periods) == 1 else (None, None)
+            if start is not None and start >= end:
+                start = end = None
         value = None
         if reason is None:
             try:
@@ -68,4 +97,79 @@ def calculate_profitability(snapshot: CompanySnapshot) -> list[FinancialIndicato
             status="unavailable" if reason else "available",
             reason=reason,
         ))
+    return results
+
+
+def _comparison_error(
+    current: list[FinancialFact], previous: list[FinancialFact],
+    end: date, prior_end: date, name: str,
+) -> str | None:
+    for candidates, period in ((current, end), (previous, prior_end)):
+        if len(candidates) != 1:
+            problem = "Missing" if not candidates else "Ambiguous"
+            return f"{problem} {name} for {period}."
+        error = _annual_error(candidates[0], period)
+        if error:
+            return error
+
+    now, prior = current[0], previous[0]
+    if (
+        now.fiscal_year != prior.fiscal_year + 1
+        or (now.period_start - prior_end).days != 1
+        or not 350 <= (end - prior_end).days <= 380
+    ):
+        return "Fiscal years or reporting dates are not consecutive."
+    if name == "revenue" and (prior.value <= 0 or now.value < 0):
+        return "Previous revenue must be positive and current revenue nonnegative."
+    return None
+
+
+def calculate_historical_performance(
+    history: dict[date, tuple[list[FinancialFact], list[DataIssue]]],
+) -> list[FinancialIndicator]:
+    """Return margins and adjacent annual comparisons, newest reporting date first."""
+    results = []
+    dates = sorted(history, reverse=True)
+    for index, end in enumerate(dates):
+        facts, _ = history[end]
+        results.extend(_margins(facts, end))
+        if index + 1 == len(dates):
+            break
+
+        prior_end = dates[index + 1]
+        prior_facts, issues = history[prior_end]
+        # The normalizer records a gap on the older side of this pair only.
+        gap = next((i.message for i in issues if i.code == "nonconsecutive_periods"), None)
+        for name, metric in (
+            ("revenue", "revenue_growth_yoy"),
+            ("net_income", "net_income_change"),
+            ("operating_income", "operating_income_change"),
+        ):
+            current = [f for f in facts if f.metric == name]
+            previous = [f for f in prior_facts if f.metric == name]
+            reason = gap or _comparison_error(current, previous, end, prior_end, name)
+            growth = name == "revenue"
+            formula = f"current_{name} - previous_{name}"
+            value = None
+            if reason is None:
+                try:
+                    with localcontext(Context(prec=28)):
+                        difference = current[0].value - previous[0].value
+                        value = difference * 100 / previous[0].value if growth else difference
+                except DecimalException:
+                    reason = "Change exceeds decimal arithmetic limits."
+
+            results.append(FinancialIndicator(
+                metric=metric,
+                value=value,
+                unit="%" if growth else "USD",
+                period_start=_period_start(current or facts, end),
+                period_end=end,
+                comparison_period_start=_period_start(previous or prior_facts, prior_end),
+                comparison_period_end=prior_end,
+                formula=f"({formula}) / previous_revenue * 100" if growth else formula,
+                inputs=current + previous,
+                status="unavailable" if reason else "available",
+                reason=reason,
+            ))
     return results
