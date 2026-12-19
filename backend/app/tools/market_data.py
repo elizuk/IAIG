@@ -9,7 +9,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
-from app.models.schemas import ClosingPrice, Evidence
+from app.models.schemas import ClosingPrice, Evidence, SplitCheck
 
 
 class MarketDataUnavailable(RuntimeError):
@@ -32,8 +32,10 @@ def _session_date(timestamp: int) -> date:
         session += timedelta(days=1)
     now = datetime.now(new_york)
     if (
-        session < date(1990, 1, 1) or session.weekday() >= 5
-        or session > now.date() or bar_start > now
+        session < date(1990, 1, 1)
+        or session.weekday() >= 5
+        or session > now.date()
+        or bar_start > now
     ):
         raise ValueError("Invalid date for a completed US stock session.")
     return session
@@ -82,16 +84,24 @@ class MarketDataClient:
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 401:
-                raise MarketDataUnavailable("invalid_api_key", "Massive rejected the API key.") from exc
+                raise MarketDataUnavailable(
+                    "invalid_api_key", "Massive rejected the API key."
+                ) from exc
             if status == 403:
                 raise MarketDataUnavailable(
                     "access_denied", "Massive denied access. Check the API key and plan."
                 ) from exc
             if status == 429:
-                raise MarketDataUnavailable("rate_limited", "Massive rate limit was reached.") from exc
-            raise MarketDataUnavailable("provider_error", "Massive could not serve the price.") from exc
+                raise MarketDataUnavailable(
+                    "rate_limited", "Massive rate limit was reached."
+                ) from exc
+            raise MarketDataUnavailable(
+                "provider_error", "Massive could not serve the price."
+            ) from exc
         except httpx.HTTPError as exc:
-            raise MarketDataUnavailable("connection_error", "Could not connect to Massive.") from exc
+            raise MarketDataUnavailable(
+                "connection_error", "Could not connect to Massive."
+            ) from exc
 
         try:
             # Preserve the JSON decimal value without an intermediate binary float.
@@ -120,15 +130,54 @@ class MarketDataClient:
             return ClosingPrice(
                 ticker=symbol,
                 close=bar["c"],
+                adjusted=payload.get("adjusted"),
                 currency="USD",
                 session_date=_session_date(bar["t"]),
                 source="Massive",
-                evidence=Evidence(source="Massive", url=f"{url}?adjusted=false", locator="results[0].c"),
+                evidence=Evidence(
+                    source="Massive", url=f"{url}?adjusted=false", locator="results[0].c"
+                ),
             )
         except (KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
             raise MarketDataUnavailable(
                 "invalid_response", "Massive returned invalid closing price data."
             ) from exc
+
+    def check_splits(self, price: ClosingPrice, start: date) -> SplitCheck:
+        """Only an explicit, complete empty result supports the unchanged share basis."""
+        url = httpx.URL(
+            "https://api.massive.com/stocks/v1/splits",
+            params={
+                "ticker": price.ticker.replace("-", "."),
+                "execution_date.gte": start.isoformat(),
+                "execution_date.lte": price.session_date.isoformat(),
+            },
+        )
+        evidence = Evidence(source="Massive", url=str(url), locator="results")
+        try:
+            response = httpx.get(
+                str(url), headers={"Authorization": f"Bearer {self._api_key}"}, timeout=10.0
+            )
+            response.raise_for_status()
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise MarketDataUnavailable(
+                "splits_unavailable", "Could not verify split history."
+            ) from exc
+        if (
+            not isinstance(body, dict)
+            or body.get("status") != "OK"
+            or not isinstance(body.get("results"), list)
+            or body.get("next_url")
+        ):
+            raise MarketDataUnavailable("invalid_response", "Incomplete split history.")
+        return SplitCheck(
+            ticker=price.ticker,
+            start=start,
+            end=price.session_date,
+            unchanged=not body["results"],
+            evidence=evidence,
+        )
 
     def get_series(self, subject: str) -> MarketSeries:
         """Planned entry point for requesting multiple sessions of market data."""

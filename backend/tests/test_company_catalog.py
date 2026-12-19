@@ -25,18 +25,23 @@ def lookup(monkeypatch, tmp_path):
         monkeypatch.setattr(httpx, "get", provider.get)
         catalog = CompanyCatalog(SecEdgarClient("Investment Assistant test@example.com"))
         monkeypatch.setitem(app.dependency_overrides, get_company_catalog, lambda: catalog)
-        responses.append(httpx.Response(200, json={
-            "fields": ["cik", "name", "ticker", "exchange"],
-            "data": [
-                [320193, "Apple Inc.", "AAPL", "Nasdaq"],
-                [1574085, "Apple Hospitality REIT Inc.", "APLE", "NYSE"],
-                [1652044, "Alphabet Inc.", "GOOGL", "Nasdaq"],
-                [1652044, "Alphabet Inc.", "GOOG", "Nasdaq"],
-                [1067983, "Berkshire Hathaway Inc.", "BRK-B", "NYSE"],
-                [1, "Example OTC", "EXOT", "OTC"],
-                [2, "Example unlisted", "EXUN", None],
-            ],
-        }))
+        responses.append(
+            httpx.Response(
+                200,
+                json={
+                    "fields": ["cik", "name", "ticker", "exchange"],
+                    "data": [
+                        [320193, "Apple Inc.", "AAPL", "Nasdaq"],
+                        [1574085, "Apple Hospitality REIT Inc.", "APLE", "NYSE"],
+                        [1652044, "Alphabet Inc.", "GOOGL", "Nasdaq"],
+                        [1652044, "Alphabet Inc.", "GOOG", "Nasdaq"],
+                        [1067983, "Berkshire Hathaway Inc.", "BRK-B", "NYSE"],
+                        [1, "Example OTC", "EXOT", "OTC"],
+                        [2, "Example unlisted", "EXUN", None],
+                    ],
+                },
+            )
+        )
 
         with TestClient(app) as client:
             yield client, responses, requests
@@ -52,9 +57,11 @@ def test_name_and_ticker_share_a_cached_sec_listing(lookup):
     name = resolve(client, "Apple")
     ticker = resolve(client, " aapl ")
     assert name.status_code == ticker.status_code == 200
-    assert name.json() == ticker.json() == {
-        "name": "Apple Inc.", "ticker": "AAPL", "exchange": "Nasdaq", "cik": "0000320193"
-    }
+    assert (
+        name.json()
+        == ticker.json()
+        == {"name": "Apple Inc.", "ticker": "AAPL", "exchange": "Nasdaq", "cik": "0000320193"}
+    )
     assert len(requests) == 1
     assert str(requests[0].url) == COMPANY_CATALOG_URL
     assert requests[0].headers["User-Agent"] == "Investment Assistant test@example.com"
@@ -82,14 +89,17 @@ def test_blank_input_does_not_contact_sec(lookup):
 
 def test_invalid_rows_do_not_block_valid_listings(lookup, caplog):
     client, responses, _ = lookup
-    responses[0] = httpx.Response(200, json={
-        "fields": ["cik", "name", "ticker", "exchange"],
-        "data": [
-            [12, "Incomplete company"],
-            [13, "Invalid exchange", "BAD", 123],
-            [320193, "Apple Inc.", "AAPL", "Nasdaq"],
-        ],
-    })
+    responses[0] = httpx.Response(
+        200,
+        json={
+            "fields": ["cik", "name", "ticker", "exchange"],
+            "data": [
+                [12, "Incomplete company"],
+                [13, "Invalid exchange", "BAD", 123],
+                [320193, "Apple Inc.", "AAPL", "Nasdaq"],
+            ],
+        },
+    )
 
     assert resolve(client, "AAPL").status_code == 200
     assert resolve(client, "BAD").status_code == 404

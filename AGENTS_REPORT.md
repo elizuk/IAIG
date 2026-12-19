@@ -1,14 +1,61 @@
-# Use of coding agents in the TEG project
+# Use of Coding Agents in the TEG Project
 
-This is a historical record. The startup checks, Claude Code verification status, and test counts describe the stages at which they were recorded. See the [README](README.md) for the current implementation and verification commands.
+## Tools and configuration
 
-## Initial review and scaffold
+| Tool         | Usage and configuration                                                                                                                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI Codex | Main coding agent used for implementation, debugging, repository review, tests and documentation. Follows the shared [`AGENTS.md`](AGENTS.md) instructions.                                                                                                                  |
+| Claude Code  | Configured as an alternative coding agent. [`CLAUDE.md`](CLAUDE.md) imports the shared instructions, and [`.claude/rules/provider-tests.md`](.claude/rules/provider-tests.md) defines integration-testing rules. Use in an actual Claude Code session has not been verified. |
+| ChatGPT      | Supports project planning, discussion of technical approaches, preparation of coding tasks and review of implementation results.                                                                                                                                             |
 
-- **Tools and usage.** Codex helped review the repository and earlier decisions, verify application startup, and prepare the UC1 documentation. The initial report records the addition of a Claude Code rule and no verification in a Claude Code session at that stage.
-- **Project configuration.** [`CLAUDE.md`](CLAUDE.md) imports the shared instructions in [`AGENTS.md`](AGENTS.md). The [Claude Code provider rule](.claude/rules/provider-tests.md) describes how to test integrations. The [UC1 verification skill](.agents/skills/verify-uc1/SKILL.md) helps verify changes against the UC1 criteria.
-- **Initial verification.** The first review recorded successful Compose startup, the Streamlit-to-FastAPI connection, Qdrant readiness, and six passing backend scaffold tests.
-- **What required correction.** The original description treated horizon and risk tolerance as optional inputs. The team clarified the scope in a conversation with the agent. The user provides only a company name or ticker. Horizon and risk assessment are part of the report.
+`AGENTS.md` defines the project scope, architectural constraints, conventions and verification commands. The [UC1 verification skill](.agents/skills/verify-uc1/SKILL.md) provides a reusable procedure for checking changes against the acceptance criteria.
 
-## Company search
+## Development workflow and agent contributions
 
-The team selected the SEC catalog for company identification and API providers for financial and price data. The original report attributes the company search and endpoint tests with fixed SEC responses to Codex. It records 14 passing backend tests in a container without network access, including ambiguous names and catalog failures. This section predates the current acquisition snapshot and its tests.
+Development is guided by the team rather than delegated entirely to coding agents. The agents propose technical approaches and implementation changes, while the team decides which suggestions to accept, reject or revise based on the project objectives, architecture and TEG requirements. Work is divided into small, bounded tasks with explicit acceptance criteria. Generated code and documentation are reviewed, and changes are verified through automated tests and selected live checks.
+
+| Area             | Codex contribution                                                                  | Recorded verification                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial scaffold | Repository review, startup checks and UC1 documentation                             | Compose startup, Streamlit–FastAPI connectivity, Qdrant readiness; 6 tests passed                                                                                   |
+| Company search   | SEC catalog lookup and tests with fixed provider responses                          | 14 offline tests passed, including ambiguity and provider failures                                                                                                  |
+| CI               | Workflow action and Ruff version pinning, formatting checks                         | 147 tests passed without provider credentials; Ruff and Compose checks passed; [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027) succeeded |
+| Financial health | Calculator integration into the shared snapshot, reporting-date and evidence checks | 154 offline tests passed; Ruff and Compose checks passed                                                                                                            |
+| Annual cash flow | Annual fact normalization, financial calculations and snapshot output               | 175 tests passed; Ruff and Compose checks passed; live AAPL CLI inputs matched the FY2026 10-K                                                                      |
+| Annual P/E | Diluted EPS normalization, share-class and split checks, snapshot and CLI evidence | 188 offline tests passed. Ruff and Compose checks passed. Live AAPL close 338.65 USD divided by [FY2026 Item 8 diluted EPS](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) of 8.98 USD gave 37.71x on 2026-12-11. |
+| Analysis context | Integrated annual performance, dated quality issues and evidence IDs | 190 offline tests passed. Ruff and Compose checks passed. Live AAPL CLI JSON round-tripped with 12 performance indicators and preserved price and split evidence. Three debt indicators lacked short-term borrowing data. |
+
+Test counts represent historical checkpoints. Current verification commands are documented in the [README](README.md).
+
+## What worked well
+
+- Shared instructions and narrowly scoped tasks help maintain consistency with the project architecture, although they do not eliminate the need for repeated guidance.
+- Agents were useful for extending data validation, implementing financial calculations and preparing automated tests for edge cases.
+- Fixed provider responses enabled reproducible offline testing. Selected live checks provided additional verification against real financial data.
+- Automated tests, linting and CI provided checks independent of the agent's implementation summary.
+
+## Problems and human corrections
+
+The following recurring problems were observed during development, despite the use of shared repository instructions.
+
+| Problem or limitation                                                                                                                                 | Human intervention                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agents gradually lose sight of the overall project goal during longer development sessions and tend to focus on the immediate task.                   | Restate the goal and current priorities, refer back to the implementation plan, and evaluate proposed changes against the overall architecture and MVP scope. |
+| Agents do not consistently keep the TEG assessment requirements in mind.                                                                              | Remind them of the course requirements and check whether proposed work and its documentation contribute to the expected deliverables.                         |
+| Generated code and documentation require review. Documentation in particular can become overly verbose or difficult for other team members to follow. | Review the implementation, request corrections where necessary, and ask agents to consolidate, shorten and clarify documentation for the team.                |
+| Agent-proposed solutions are not necessarily the best fit for the project as a whole.                                                                 | Assess their relevance and trade-offs before accepting, rejecting or revising them. Retain human control over project direction and technical decisions.      |
+
+Specific examples and verification limitations:
+
+| Problem or limitation                                                                                              | Correction or current status                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The initial agent-generated UC1 description treated investment horizon and risk tolerance as optional user inputs. | The team manually corrected the requirements and instructed the agent to revise the documentation. The only input is a company name or ticker; horizon and risk assessment are report outputs. |
+| Windows console output capture required UTF-8 during cash-flow verification.                                       | UTF-8 output capture was selected before comparing AAPL CLI inputs with the annual filing.                                                                                                     |
+| Not all environments and workflows have been verified.                                                             | Pull-request CI execution and Claude Code configuration loading remain unverified in the recorded checks.                                                                                      |
+
+Human corrections include changes to requirements, rejection or redirection of agent proposals, and requests to revise code and documentation. Specific source-code changes made manually, rather than implemented by an agent following human feedback, have not yet been separately documented.
+
+## Responsibility
+
+Coding agents assist development but do not replace technical understanding, code review or testing. They are distinct from the LLM-driven investment agents developed within UC1. The team is responsible for every submitted line of code, including agent-generated contributions.
+
+This report is maintained throughout development to record material agent contributions, unsuccessful attempts, human corrections and actual verification results.

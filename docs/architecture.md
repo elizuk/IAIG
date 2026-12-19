@@ -2,9 +2,9 @@
 
 ## Current architecture
 
-IAIG is a modular monolith. FastAPI owns business logic and provider access, so the HTTP and console entry points share acquisition behavior. Compose publishes the backend on port 8000, Streamlit on 8501 and Qdrant on loopback port 6333. Streamlit calls only `GET /health` over HTTP. The CLI calls the acquisition service directly in its own process.
+IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
 
-FastAPI initializes SQLite on startup, including the `AnalysisHistory` table. SQLite runs inside the backend process. Compose waits for Qdrant's health check before starting the backend. The backend does not open a Qdrant connection during startup or acquisition. `GET /api/v1/status` runs a SQLite connectivity check and reports whether the Qdrant, LLM, embedding and market-data settings are present.
+FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint.
 
 ### Company acquisition workflow
 
@@ -22,12 +22,72 @@ flowchart TD
     Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
     Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
     Market --> Facts["SEC Company Facts by CIK"]
-    Facts -->|"Payload available"| Normalize["Normalize annual USD facts for selected 10-K"]
-    Facts -->|"Request or validation failed"| Output["Return snapshot with available data and issues"]
+    Facts -->|"Payload available"| Normalize["Calculate annual performance and latest indicators, checking splits for eligible P/E inputs"]
+    Facts -->|"Request or validation failed"| Output["Return AnalysisContext with available data and issues"]
     Normalize --> Output
 ```
 
-The market and financial requests run sequentially after verification. A handled market error still leads to the Company Facts request. If Company Facts cannot be fetched, the service skips normalization and returns the price, if available, with a financial-data issue.
+### Technical decisions and trade-offs
+
+- **Lookup.** The SEC catalog matches exact ticker, normalized exact name, then whole words. Ambiguous names return candidates for share-class selection. The process cache refreshes on demand after 24 hours, with a 60-second cooldown after failure. Stale matches remain usable after a failed refresh. Misses then report catalog unavailability.
+- **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
+- **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
+- **Market price.** Massive supplies a single unadjusted daily bar (`adjusted=false`) to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
+- **Partial results.** Requests run sequentially with timeouts and no general retry. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
+
+### Errors and partial results
+
+| Condition | HTTP behavior | CLI behavior |
+| --- | --- | --- |
+| Invalid input, no match or multiple matches | `422`, `404` or `409` respectively. A multiple-match result includes up to ten candidate listings. | Exit `2`. Lookup failures are JSON. Argument parsing errors print usage. |
+| Catalog unavailable | `503` | JSON error and exit `1` |
+| One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
+| Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
+
+Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
+
+### Financial processing
+
+`AnalysisContext` extends `CompanySnapshot` for both FastAPI and the CLI. One submissions response and one Company Facts response supply all years. `financial_facts` holds the latest year, `historical_facts` maps earlier reporting dates to facts, and `performance` contains margins and changes. Each `evidence_id` identifies a source location within the run. Consumers should inspect both `issues` and individual indicator reasons. LangGraph does not yet consume this context.
+
+Issues retain their codes and add a category (missing, conflicting, stale or unsupported) and a date where applicable. Relative to the UTC acquisition date, a close older than seven calendar days or a latest fiscal year-end older than 15 months triggers a warning. These thresholds allow for market closures and annual filing delays. Warnings preserve values and alone do not change CLI exit status. Prior comparison years are exempt.
+
+Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
+
+#### Annual performance
+
+Annual facts span 350–380 days. The normalizer flags mismatched periods and withholds income statement facts if they disagree among themselves. Cash flow inputs remain independently traceable. `select_annual_filings` keeps the supplied latest reporting date and up to two earlier distinct dates for that CIK. It uses supplied metadata without fetching archives. Identical references collapse. Competing originals leave an empty date with `ambiguous_filing`.
+
+For each year, `calculate_cash_flow(facts, report_date)` subtracts nonnegative PP&E payments (`PaymentsToAcquirePropertyPlantAndEquipment`) from signed operating cash flow (`NetCashProvidedByUsedInOperatingActivities`). Only these exact tags qualify. Negative payments are flagged, never inverted. Free cash flow may be negative. Its margin is 100 × free cash flow / positive revenue. Inputs must share a fiscal period, USD unit and filing.
+
+The latest snapshot returns both indicators in `cash_flow` when Company Facts is available. Missing or conflicting facts produce acquisition issues and a partial CLI result. Missing or nonpositive revenue leaves supported free cash flow intact. Historical normalization exposes the same inputs per date for separate calculation.
+
+`normalize_historical_facts` maps each date to facts and issues. `calculate_historical_performance(history)` returns results newest first. Each date has the two margins from `calculate_profitability(snapshot)`, followed by three changes against the next older date when present. Three dates yield 12 indicators.
+
+| Indicator | Calculation |
+| --- | --- |
+| Net profit margin, operating margin | Corresponding income × 100 / positive revenue (%) |
+| Revenue growth YoY | (Current − previous revenue) × 100 / previous revenue (%). Current revenue must be nonnegative and previous revenue positive. |
+| Net income change, operating income change | Current − previous amount (signed USD), including losses and zero |
+
+Margins require matching annual periods and filing references. Comparisons retain both originals and require consecutive fiscal years, contiguous dates and reporting ends 350–380 days apart. A `nonconsecutive_periods` issue on the older date blocks that pair. No period is skipped to bridge a gap.
+
+#### Financial health
+
+`normalize_balance_sheet_facts` selects instant observations for the latest annual filing. Only equity may be negative. The snapshot service passes balances, limitations and the selected reporting date to `calculate_financial_health`. Each result requires one supported USD fact per input matching that date, with a common known fiscal year, accession, filing date and filing URL.
+
+`CompanySnapshot.financial_health` contains four results in the order below when Company Facts is available. Otherwise the list is empty. Indicator limitations appear on each affected result and leave acquisition issues and CLI exit codes unchanged.
+
+| Indicator | Calculation |
+| --- | --- |
+| Total debt (USD) | `ShortTermBorrowings` + `LongTermDebtCurrent` + `LongTermDebtNoncurrent` |
+| Net debt (USD) | Total debt − `CashAndCashEquivalentsAtCarryingValue`. Negative values are valid. |
+| Debt-to-equity (ratio) | Total debt / positive parent equity (`StockholdersEquity`) |
+| Current ratio | `AssetsCurrent` / positive `LiabilitiesCurrent` |
+
+Reported zero debt components count. Missing components block all three debt measures. The current ratio remains available when both current balances are supported. `CommercialPaper` is optional detail within short-term borrowing and cannot replace or supplement the aggregate. Paper exceeding the aggregate flags incompatible coverage. `LongTermDebt` overlaps both maturities. `Assets` and `Liabilities` remain separate balances, and total liabilities cannot substitute for debt.
+
+Operating leases, separate finance leases and combined debt-and-lease tags are excluded to avoid overlap. Embedded leases cannot be isolated. Custom classifications can still leave debt coverage incomplete. See the [verified filing examples](../backend/tests/fixtures/README.md#balance-sheet-verification).
 
 ### Module responsibility map
 
@@ -38,8 +98,9 @@ The market and financial requests run sequentially after verification. A handled
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
-| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Request and validate one unadjusted Massive daily close |
-| [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Select, normalize and deduplicate facts for the chosen filing in Python |
+| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
+| [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
+| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
@@ -48,42 +109,18 @@ The market and financial requests run sequentially after verification. A handled
 
 ### Data contracts
 
+Dates serialize as ISO dates and Decimal values as JSON strings. Session, reporting, filing and gathering dates refer to distinct events.
+
 | Model | Contract |
 | --- | --- |
-| `CompanyListing`, `CompanyIdentity` | A listing links a name, ticker and exchange to the issuer's SEC Central Index Key (CIK), stored as a ten-digit string with leading zeros. The company identity holds the name and CIK for issuer-level requests. The lookup route returns the listing. |
-| `FilingReference`, `InstrumentVerification` | The SEC client exposes form, accession number (the submission identifier), filing date, reporting date and primary document URL. The cover parser returns a classification with any title, exchange, incorporation jurisdiction and cover evidence it could establish. |
-| `InstrumentIdentity` | A ticker, exchange and `common_stock` type appear only after the acquisition service accepts the cover evidence. The parser's `confirmed` status describes the title classification. The service also checks the exchange and incorporation. |
-| `ClosingPrice` | The normalized quote contains the listing ticker, positive finite decimal close, USD currency, New York session date and provider evidence. The source URL identifies the endpoint and omits the key. |
-| `FinancialFact` | A reported revenue, net income or operating income amount. The model carries USD, fiscal start and end dates, fiscal year, `FY` and filing evidence. The normalizer takes the raw SEC payload and the selected `FilingReference`. |
-| `Evidence` | Source name and URL, with optional accession number, filing date and locator. SEC financial facts point to Item 8 and the selected XBRL tag. |
-| `CompanySnapshot`, `DataIssue` | The snapshot carries gathering time in UTC, the company and listing, optional instrument verification, instrument and price, a list of financial facts, and a list of issues. Each issue identifies its component, code and message, with an optional financial metric. |
-
-Dates serialize as ISO dates and decimal amounts serialize as JSON strings. The session date, reporting period, filing date and gathering time refer to different events.
-
-### Errors and partial results
-
-The lookup endpoint returns a catalog listing on success. The snapshot endpoint and CLI also check eligibility and obtain provider data.
-
-| Condition | HTTP behavior | CLI behavior |
-| --- | --- | --- |
-| Invalid input, no match or multiple matches | `422`, `404` or `409` respectively. A multiple-match result includes up to ten candidate listings. | Exit `2`. Lookup failures are JSON. Argument parsing errors print usage. |
-| Catalog unavailable | `503` | JSON error and exit `1` |
-| One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
-| Snapshot complete | `200` with empty `issues` | Snapshot JSON and exit `0` |
-
-When verification fails or the instrument is unsupported, the response retains the catalog identity and any verification result. It leaves the instrument and closing price null and the financial facts empty. After successful verification, an empty Massive result adds `no_price`, and a typed provider failure adds its own market issue. SEC Company Facts request failures add `company_facts_unavailable`. Missing or conflicting values are withheld, and a disagreement on the fiscal period across selected metrics clears the normalized facts.
-
-### Technical decisions and trade-offs
-
-| Current choice | Rationale and limitations |
-| --- | --- |
-| Resolve through the SEC catalog, preferring exact ticker, then normalized exact name, then whole-word match. | The catalog relates each symbol to an issuer CIK. Returning candidate listings lets the caller select the share class when a name is ambiguous. A process-local cache avoids repeated catalog requests. It refreshes on demand after 24 hours, or after a 60-second cooldown following a failure. A failed refresh allows matches from the last successful copy, while a miss reports catalog unavailability. |
-| Confirm eligibility from the latest original `10-K` in SEC recent submissions. Require a common-stock title, matching ticker and exchange, and incorporation in a US state or DC. | The catalog alone does not establish security type or domicile. Exchange matching recognizes spelling variants of the Nasdaq Stock Market and its US listing tiers. Other venues such as Nasdaq BX and Nasdaq Stockholm remain distinct. The cover-page check can leave new or renamed listings, unfamiliar exchange names and missing or ambiguous tags unconfirmed. |
-| Fetch raw Company Facts by CIK and normalize separately in Python. Use USD observations for the selected original filing, its reporting end date and a 350–380 day span between start and end. | The accession ties the value to its source and keeps later comparative observations from changing the selected filing's figures. The normalizer merges identical observations and withholds conflicts. It uses standard US-GAAP tags in priority order, so missing tags, custom tags, transition years, amendments and other currencies can leave gaps. |
-| Request a Massive daily aggregate with `adjusted=false`. | This preserves the quoted session price without applying later split adjustments. The parser derives the trade date in New York time and accounts for 9 p.m. timestamps on the previous evening from the December 7, 2026 session onward. The result is a single bar. There is no independent exchange calendar or official close verification. |
-| Record provider failures as component issues after verifying the instrument. | Callers can still use supported data from the other provider. Consumers must inspect `issues` even after HTTP `200`. Provider requests have timeouts and no general automatic retry. |
-
-These are implementation choices. Broader issuer eligibility, treatment of amendments and restatements, and any official-close or freshness requirement remain open. The CLI and HTTP snapshot each gather on demand, with no stored snapshot or analysis endpoint.
+| `CompanyListing`, `CompanyIdentity` | Both carry issuer name and ten-digit SEC CIK with leading zeros. The lookup route returns the listing with ticker and exchange. |
+| `FilingReference` | Form, accession, filing and reporting dates, primary document URL and CIK. |
+| `InstrumentVerification`, `InstrumentIdentity` | Cover classification, title, venue, jurisdiction and evidence. A confirmed title still needs eligibility checks before emitting ticker, exchange and `common_stock`. |
+| `ClosingPrice` | Ticker, positive finite USD close, New York session date and provider evidence without API keys. |
+| `CompanySnapshot`, `DataIssue` | UTC gathering time, issuer, listing, optional verification, instrument and price, annual facts and issues. Issues carry component, code, message and optional metric. |
+| `Evidence` | Source and URL with optional accession, filing date and locator. SEC facts identify Item 8 and the XBRL tag. |
+| `FinancialFact`, `BalanceSheetFact` | Finite USD amount, metric and evidence. Annual facts carry start, end, fiscal year and `FY`. Balances carry `report_date` and fiscal year when known. |
+| `FinancialIndicator` | Metric, formula, unit (`%`, `USD` or `ratio`), candidate facts with evidence and identifiable dates. Point balances use only `period_end`. Comparisons add comparison dates and list current inputs first. Available results have finite Decimal values. Unavailable results have null values and reasons. |
 
 ## Target architecture
 

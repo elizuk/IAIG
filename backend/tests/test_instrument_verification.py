@@ -22,7 +22,15 @@ ALPHABET_COVER = """
 
 
 @pytest.mark.parametrize(
-    ("html", "ticker", "filing_url", "accession_number", "status", "instrument_type", "security_title"),
+    (
+        "html",
+        "ticker",
+        "filing_url",
+        "accession_number",
+        "status",
+        "instrument_type",
+        "security_title",
+    ),
     [
         pytest.param(
             APPLE_COVER,
@@ -67,8 +75,7 @@ def test_verify_instrument_type_uses_the_matching_sec_context(
 
 def test_verify_filing_instrument_downloads_apple_report_and_preserves_evidence(monkeypatch):
     document_url = (
-        "https://www.sec.gov/Archives/edgar/data/"
-        "320193/000032019326000026/aapl-20260926.htm"
+        "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
     )
     filing = sec_edgar.FilingReference(
         cik="0000320193",

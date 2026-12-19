@@ -2,9 +2,9 @@
 
 IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The user supplies one input, a US-listed company's name or ticker. The target is a sourced report that suggests an investment horizon and assesses risk and potential attractiveness.
 
-**Available today.** FastAPI and the CLI resolve a listing in SEC EDGAR, verify supported common stock from a filing cover page, and collect a dated Massive close and three annual financial facts with sources. The snapshot reports missing data. Streamlit shows backend connectivity.
+**Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**Planned.** Financial indicators, valuation, agent analysis, document retrieval, report generation and saved analysis history. The LangGraph and persistence scaffolds are present. See the [current and target architecture](docs/architecture.md).
+**Planned.** Agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
 
 ## Documentation
 
@@ -23,7 +23,7 @@ Startup, health checks and automated backend tests require no provider credentia
 | Setting | When to set it |
 | --- | --- |
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
-| `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
+| `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future integrations. Leave them empty for current usage. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
@@ -59,7 +59,7 @@ python -m venv .venv
 Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in PowerShell. If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `python` below.
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
@@ -72,6 +72,18 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
+
+### Quality checks
+
+With the backend environment active, run these checks from the repository root.
+
+```bash
+ruff check backend frontend
+ruff format --check backend frontend
+docker compose config --quiet
+```
+
+[GitHub Actions CI](.github/workflows/ci.yml) runs these checks and the full offline backend suite on Ubuntu with Python 3.14 on pushes, pull requests and manual runs. Use `ruff format backend frontend` to apply formatting separately.
 
 ## CLI and API verification
 

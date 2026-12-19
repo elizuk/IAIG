@@ -59,7 +59,12 @@ def verify_instrument_type(
     symbol = ticker.strip().upper()
     rows: dict[str, dict[str, set[str]]] = {}
     jurisdiction_field = "dei:entityincorporationstatecountrycode"
-    fields = {"dei:tradingsymbol", "dei:security12btitle", "dei:securityexchangename", jurisdiction_field}
+    fields = {
+        "dei:tradingsymbol",
+        "dei:security12btitle",
+        "dei:securityexchangename",
+        jurisdiction_field,
+    }
     jurisdictions = set()
 
     # iXBRL tags for one listing share a contextRef even when they are far apart in the HTML.
@@ -79,7 +84,8 @@ def verify_instrument_type(
             rows.setdefault(context, {}).setdefault(field, set()).add(value)
 
     matching_contexts = [
-        context for context, row in rows.items()
+        context
+        for context, row in rows.items()
         if {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
         == {symbol.replace(".", "-")}
     ]
@@ -103,7 +109,8 @@ def verify_instrument_type(
     instrument_type = None
     if re.search(
         r"\b(?:preferred|preference|depositary|depository|warrants?|rights?|units?|"
-        r"notes?|bonds?|debentures?|adr|ads|etf|fund)\b", title_key
+        r"notes?|bonds?|debentures?|adr|ads|etf|fund)\b",
+        title_key,
     ):
         status = "unsupported"
     elif re.search(r"\b(?:common stock|common shares|ordinary shares)\b", title_key):
@@ -115,6 +122,23 @@ def verify_instrument_type(
         exchange=exchange,
         status=status,
         instrument_type=instrument_type,
+        single_common_class=bool(
+            re.fullmatch(
+                r"common (?:stock|shares)(?:,? (?:\$[0-9.]+|no) par value(?: per share)?)?",
+                title_key,
+            )
+            and all(
+                other == context
+                or (
+                    entry.get("dei:security12btitle")
+                    and all(
+                        re.search(r"\b(?:notes?|bonds?|debentures?)\b", name, re.I)
+                        for name in entry["dei:security12btitle"]
+                    )
+                )
+                for other, entry in rows.items()
+            )
+        ),
         security_title=title,
         incorporation_jurisdiction=next(iter(jurisdictions)) if len(jurisdictions) == 1 else None,
         evidence=Evidence(
@@ -203,7 +227,7 @@ class SecEdgarClient:
                     ticker=row[ticker_index],
                     exchange=exchange,
                 )
-            except (IndexError, ValueError):
+            except IndexError, ValueError:
                 skipped_rows += 1
                 continue
             listings.append(listing)
@@ -239,7 +263,9 @@ class SecEdgarClient:
 
             filings = []
             # SEC stores each field as a column. Fail if the column lengths do not match.
-            for form, accession_number, filed_on, report_date, document in zip(*columns, strict=True):
+            for form, accession_number, filed_on, report_date, document in zip(
+                *columns, strict=True
+            ):
                 if form not in ("10-K", "10-Q"):
                     continue
                 if not isinstance(accession_number, str):
@@ -268,7 +294,11 @@ class SecEdgarClient:
 
     def get_latest_10k(self, cik: str) -> FilingReference | None:
         """Select the most recently filed original 10-K from the recent submissions."""
-        annual_filings = (filing for filing in self.list_filings(cik) if filing.form == "10-K")
+        return self.latest_10k(self.list_filings(cik))
+
+    @staticmethod
+    def latest_10k(filings: list[FilingReference]) -> FilingReference | None:
+        annual_filings = (filing for filing in filings if filing.form == "10-K")
         return max(annual_filings, key=lambda filing: filing.filed_on, default=None)
 
     def verify_filing_instrument(

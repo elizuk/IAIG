@@ -1,4 +1,4 @@
-"""Print the UC1 acquisition snapshot as JSON."""
+"""Print the UC1 analysis context as JSON."""
 
 import argparse
 import json
@@ -14,17 +14,22 @@ def main(argv: list[str] | None = None) -> int:
     try:
         snapshot = get_company_snapshot_service().gather(args.query)
     except SnapshotLookupError as exc:
-        print(json.dumps({
-            "error": exc.code,
-            "message": str(exc),
-            "matches": [match.model_dump() for match in exc.matches],
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "error": exc.code,
+                    "message": str(exc),
+                    "matches": [match.model_dump() for match in exc.matches],
+                },
+                indent=2,
+            )
+        )
         return 2
     except SecCatalogUnavailable as exc:
         print(json.dumps({"error": "catalog_unavailable", "message": str(exc)}, indent=2))
         return 1
     print(snapshot.model_dump_json(indent=2))
-    return 0 if not snapshot.issues else 1
+    return int(any(issue.category != "stale" for issue in snapshot.issues))
 
 
 if __name__ == "__main__":
