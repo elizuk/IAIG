@@ -1,0 +1,544 @@
+# Investment Assistant – Project Implementation Plan
+
+## Project scope
+
+Implement UC1: an AI-assisted investment analysis of a single US-incorporated company listed on a US exchange.
+
+The user provides a company name or ticker. The system gathers financial and market data, retrieves relevant company documents, performs a multi-agent analysis, and produces an investment report with verifiable evidence.
+
+### Core principles
+
+- Use one consistent data snapshot per analysis.
+- Perform financial calculations deterministically in Python.
+- Use LLMs for interpretation, reasoning, and synthesis.
+- Support material claims with verifiable evidence.
+- Distinguish facts, interpretations, and scenarios.
+- Preserve partial results when data or providers are unavailable.
+- Distinguish investment risk from assessment uncertainty.
+- Treat external documents as untrusted data.
+- Keep the architecture simple and extensible.
+- Implement and verify one logical increment at a time.
+
+Portfolio monitoring, screening, automated trading, and order execution are outside the TEG MVP.
+
+### TEG assessment
+
+**Final presentation on January 23, 2027 · 100 points**
+
+| Criterion | Points | Where to demonstrate it |
+| --- | ---: | --- |
+| Problem and concept | 10 | Phase 0 and UC1 |
+| Basic GenAI techniques | 10 | Phase 4 prompts, model settings and structured responses |
+| Advanced GenAI techniques | 20 | Phases 4–7 tool calls, RAG and agent collaboration |
+| Evaluation and limitations | 10 | Phase 10 comparative results and failure analysis |
+| Code and architecture quality | 20 | Architecture, tests and CI across Phases 1–9 and 10.3 |
+| Teamwork | 10 | Task ownership and reviewed pull requests throughout |
+| Business pitch | 10 | Phase 10.4, five minutes |
+| Live technical demonstration | 10 | Phase 10.4, approximately ten minutes |
+
+---
+
+## Phase 0 – Project Decisions
+
+Establish the project scope, analytical methodology, and technology decisions.
+
+- [ ] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
+- [x] Define UC1 and its acceptance criteria.
+- [x] Limit UC1 to supported common stocks of US-incorporated companies.
+- [x] Select a modular monolith architecture.
+- [x] Select FastAPI and Streamlit.
+- [x] Select LangGraph for agent orchestration.
+- [x] Select SQLite for application persistence.
+- [x] Select Qdrant for vector storage.
+- [x] Select SEC EDGAR as the source of company identities, filings, and financial facts.
+- [x] Select Massive as the market data provider.
+- [x] Define the investment analysis methodology.
+- [x] Define the required financial metrics.
+- [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
+- [ ] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
+- [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
+
+**Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.
+
+---
+
+## Phase 1 – Project Setup
+
+Prepare a shared and reproducible development environment.
+
+- [x] Create a Git repository.
+- [ ] Verify anonymous read access to the public [GitHub repository](https://github.com/elizuk/IAIG) after checking for secrets.
+- [x] Prepare the project directory structure.
+- [x] Configure Python and initial dependency management.
+- [x] Prepare backend and frontend Dockerfiles.
+- [x] Configure Docker Compose.
+- [x] Configure Qdrant and persistent storage.
+- [x] Prepare environment configuration and `.env.example`.
+- [x] Configure pytest.
+- [x] Implement the basic FastAPI application.
+- [x] Implement health and configuration status endpoints.
+- [x] Prepare the SQLite persistence scaffold.
+- [x] Prepare the Streamlit frontend scaffold.
+- [x] Prepare the LangGraph workflow scaffold.
+- [x] Prepare the initial architecture documentation.
+- [x] Define coding-agent instructions in `AGENTS.md`.
+- [x] Configure shared Ruff checks and GitHub Actions CI for offline backend tests, lint, formatting and Compose validation.
+- [x] Verify a successful [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027).
+- [ ] Confirm CI passes on a pull request without provider credentials.
+- [ ] Verify consistent application logging.
+- [ ] Establish reproducible dependency versions.
+- [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
+
+**Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.
+
+---
+
+## Phase 2 – Basic Data Acquisition
+
+Provide reliable access to real company data without involving an LLM.
+
+- [x] Implement company name and ticker search in the SEC catalog.
+- [x] Handle unknown and ambiguous company names.
+- [x] Implement SEC catalog caching.
+- [x] Separate company identity from instrument identity.
+- [x] Retrieve recent 10-K and 10-Q metadata.
+- [x] Retrieve the latest original 10-K.
+- [x] Verify the instrument type, exchange, and incorporation jurisdiction.
+- [x] Retrieve SEC XBRL Company Facts by CIK.
+- [x] Retrieve and validate the unadjusted daily close from Massive.
+- [x] Validate market data dates and instrument identity.
+- [x] Handle provider timeouts, authentication errors, and rate-limit errors.
+- [x] Define the basic Evidence model.
+- [x] Build a unified CompanySnapshot.
+- [x] Preserve available data when individual providers fail.
+- [x] Prepare provider response fixtures and acquisition tests.
+- [x] Expose the acquisition snapshot through FastAPI.
+- [x] Expose the acquisition snapshot through the JSON CLI.
+- [ ] Implement bounded retries for transient provider errors.
+
+**Definition of Done:** Given a supported company name or ticker, the system returns a structured acquisition snapshot with dated market data, available financial facts, source references, and data issues.
+
+---
+
+## Phase 3 – Financial Data Processing
+
+Build a deterministic financial analysis layer.
+
+### Phase 3.1 – Financial Calculator Foundation
+
+- [x] Define Pydantic models for company identities, instruments, financial facts, and closing prices.
+- [x] Normalize annual USD revenue, net income, and operating income.
+- [x] Identify missing and conflicting financial facts.
+- [x] Link reported financial facts to Evidence.
+- [x] Define a model for calculated financial indicators.
+- [x] Implement the initial financial calculator.
+- [x] Calculate net profit margin.
+- [x] Calculate operating profit margin.
+- [x] Preserve periods, units, formulas, and input evidence for calculated indicators.
+- [x] Handle missing inputs and invalid denominators.
+- [x] Write calculation-correctness tests.
+
+**Checkpoint:** Calculate and verify profitability indicators using the existing CompanySnapshot.
+
+### Phase 3.2 – Historical Financial Performance
+
+- [x] Define rules for comparable fiscal periods and historical disclosures.
+- [x] Extend annual normalization to the previous two fiscal years where available.
+- [x] Calculate year-over-year revenue growth.
+- [x] Calculate net income and operating income changes.
+- [x] Calculate historical profitability margins.
+- [x] Handle losses, negative comparison bases, and non-comparable periods.
+- [x] Test historical normalization and calculations.
+
+**Checkpoint:** Produce a comparable financial history covering up to three fiscal years.
+
+### Phase 3.3 – Financial Health
+
+- [x] Define the required balance sheet metrics.
+- [x] Extend financial models to support point-in-time facts.
+- [x] Normalize assets and liabilities.
+- [x] Normalize shareholders' equity.
+- [x] Normalize cash and cash equivalents.
+- [x] Normalize interest-bearing debt.
+- [x] Calculate total debt and net debt where supported.
+- [x] Calculate selected leverage and liquidity indicators.
+- [x] Test balance sheet normalization and calculations.
+
+**Checkpoint:** Provide reliable indicators of financial health and indebtedness.
+
+### Phase 3.4 – Cash Flow
+
+- [x] Normalize operating cash flow.
+- [x] Normalize capital expenditure.
+- [x] Calculate free cash flow.
+- [x] Calculate free cash flow margin.
+- [x] Test cash flow normalization and calculations.
+
+**Checkpoint:** Evaluate whether the company generates cash from its operations.
+
+### Phase 3.5 – Valuation
+
+- [x] Define the required valuation metrics and their limitations.
+- [x] Extend financial models to support per-share values.
+- [x] Normalize annual diluted EPS.
+- [x] Calculate a price-to-earnings ratio using the latest available annual EPS.
+- [x] Validate compatibility between the financial data and the selected share class.
+- [x] Preserve the price date and financial reporting period.
+- [x] Handle unavailable prices, negative earnings, and incompatible inputs.
+- [x] Test valuation calculations.
+
+**Optional:** Add market capitalization, price-to-sales, and additional valuation ratios if reliable share-count data is available.
+
+**Checkpoint:** Produce a basic valuation assessment input using the observed share price.
+
+### Phase 3.6 – Analysis Context and Data Quality
+
+- [x] Extend the existing data issue handling into a consistent quality assessment.
+- [x] Define data freshness and comparability rules.
+- [x] Distinguish missing, conflicting, stale, and unsupported data.
+- [x] Define the limitations of individual financial indicators.
+- [x] Introduce stable evidence identifiers within an analysis run.
+- [x] Combine the snapshot, calculated indicators, and quality information into an AnalysisContext.
+- [x] Expose the enriched context through the CLI.
+- [x] Test complete and incomplete analysis contexts.
+
+**Definition of Done:** Given a company name or ticker, the system returns a verified set of financial facts, calculated indicators, evidence, and data quality information without using an LLM.
+
+---
+
+## Phase 4 – Single-Agent Prototype
+
+Build the first analytical workflow using real financial data.
+
+### Phase 4.1 – LLM Integration
+
+- [ ] Implement the existing LLM provider interface.
+- [ ] Version prompt templates in the repository and track the prompt revision used by each run.
+- [ ] Configure and explain model parameters, including output limits and temperature where supported.
+- [ ] Validate structured model outputs against Pydantic schemas and handle invalid responses.
+- [ ] Handle model errors and timeouts.
+- [ ] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
+- [ ] Test the provider using mocked responses.
+
+### Phase 4.2 – Fundamental Agent
+
+- [ ] Extend the existing AnalysisRequest and agent finding models.
+- [ ] Define structured claims with evidence references.
+- [ ] Implement the Fundamental agent.
+- [ ] Provide access to financial facts and calculated indicators.
+- [ ] Provide access to data quality information.
+- [ ] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
+- [ ] Introduce tool-call and execution limits.
+- [ ] Validate structured agent results.
+- [ ] Prevent unsupported numerical claims from being presented as verified facts.
+- [ ] Run the analysis through the CLI.
+- [ ] Test the agent using complete and incomplete data.
+
+### Phase 4.3 – Baseline
+
+- [ ] Preserve a plain LLM analysis mode.
+- [ ] Preserve the single-agent mode without RAG.
+- [ ] Define a shared evaluation output format.
+- [ ] Prepare initial reference evaluation cases.
+
+**Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
+
+---
+
+## Phase 5 – Dynamic RAG
+
+Extend the Fundamental agent with on-demand retrieval from company documents.
+
+### Phase 5.1 – Document Processing
+
+- [ ] Define document selection rules.
+- [ ] Implement parsing of SEC filing HTML.
+- [ ] Extract relevant sections of the selected 10-K.
+- [ ] Remove irrelevant markup and duplicated content.
+- [ ] Implement document chunking.
+- [ ] Preserve filing sections and source locations.
+- [ ] Define document and chunk metadata.
+- [ ] Test document parsing and chunking.
+
+### Phase 5.2 – Embeddings and Indexing
+
+- [ ] Implement the existing embedding provider interface.
+- [ ] Configure the Qdrant collection.
+- [ ] Implement the document ingestion pipeline.
+- [ ] Generate embeddings and store document chunks.
+- [ ] Use deterministic document and chunk identifiers.
+- [ ] Prevent repeated indexing of unchanged documents.
+- [ ] Handle embedding and indexing failures.
+- [ ] Test ingestion and indexing.
+
+### Phase 5.3 – Retrieval
+
+- [ ] Implement vector search.
+- [ ] Filter retrieval by CIK, filing date, and document type.
+- [ ] Prevent retrieval from unrelated companies.
+- [ ] Return relevant fragments with source metadata.
+- [ ] Link retrieved fragments to Evidence.
+- [ ] Implement the `search_company_documents` agent tool.
+- [ ] Have the LLM invoke retrieval and ground its answer in cited filing passages.
+- [ ] Expand retrieval to relevant 10-Q filings.
+- [ ] Test retrieval quality and source attribution.
+- [ ] Test resistance to document-based prompt injection.
+
+**Definition of Done:** The Fundamental agent independently retrieves relevant passages from company filings, uses them to support its analysis, and cites verifiable document sources.
+
+---
+
+## Phase 6 – Multi-Agent Analysis
+
+Divide the analysis into specialized areas and integrate the agents into the existing LangGraph workflow.
+
+### Phase 6.1 – Additional Market Data
+
+- [ ] Verify available Massive endpoints and subscription limitations.
+- [ ] Retrieve historical daily market prices.
+- [ ] Use consistently adjusted prices for historical return calculations.
+- [ ] Calculate selected market performance indicators.
+- [ ] Calculate basic historical volatility.
+- [ ] Retrieve trading volume if available.
+- [ ] Retrieve recent 8-K metadata.
+- [ ] Retrieve relevant recent 8-K documents on demand.
+- [ ] Determine whether an additional news provider is necessary.
+- [ ] Link additional market data and documents to Evidence.
+- [ ] Extend the shared AnalysisContext.
+- [ ] Test market data processing.
+
+**Optional:** Integrate an external company news provider.
+
+### Phase 6.2 – Market Agent
+
+- [ ] Define the Market agent's responsibilities.
+- [ ] Provide access to historical market indicators and valuation data.
+- [ ] Provide access to recent company disclosures and available news.
+- [ ] Implement structured market analysis.
+- [ ] Require evidence for material claims.
+- [ ] Test the Market agent.
+
+### Phase 6.3 – Risk Agent
+
+- [ ] Define financial, business, market, and external risk categories.
+- [ ] Provide access to relevant financial and market indicators.
+- [ ] Provide access to risk factors from SEC filings.
+- [ ] Implement structured risk analysis.
+- [ ] Identify material downside factors and uncertainties.
+- [ ] Distinguish identified risks from missing information.
+- [ ] Require evidence for material claims.
+- [ ] Test the Risk agent.
+
+### Phase 6.4 – Workflow Integration
+
+- [x] Prepare the initial LangGraph workflow.
+- [x] Prepare Fundamental, Market, and Risk agent scaffolds.
+- [x] Prepare parallel analysis branches in LangGraph.
+- [ ] Extend the shared workflow state.
+- [ ] Provide one consistent AnalysisContext to all analytical agents.
+- [ ] Define tool access for each agent.
+- [ ] Run LLM-driven Fundamental, Market and Risk agents in parallel through LangGraph.
+- [ ] Merge agent findings and evidence safely.
+- [ ] Handle failures and partial results from individual agents.
+- [ ] Enforce workflow execution limits.
+- [ ] Record per-agent execution metadata.
+- [ ] Test parallel execution and partial failures.
+
+**Definition of Done:** Three specialized agents analyze the same company using a consistent data snapshot, their assigned tools, and verifiable evidence.
+
+---
+
+## Phase 7 – Review and Decision
+
+Enable agent collaboration and produce the final investment report.
+
+### Phase 7.1 – Deterministic Evidence Validation
+
+- [ ] Validate evidence identifiers.
+- [ ] Validate referenced company identities.
+- [ ] Validate numerical claims against available facts and calculated indicators.
+- [ ] Validate periods and units.
+- [ ] Identify missing or invalid references.
+- [ ] Flag unsupported claims.
+- [ ] Test evidence validation.
+
+### Phase 7.2 – Reviewer Agent
+
+- [x] Prepare the Reviewer agent scaffold.
+- [ ] Implement the Reviewer agent.
+- [ ] Provide access to analytical findings and referenced evidence.
+- [ ] Verify semantic consistency between claims and sources.
+- [ ] Detect contradictions between agent findings.
+- [ ] Identify unsupported interpretations.
+- [ ] Identify material gaps in the analysis.
+- [ ] Produce a structured review result.
+- [ ] Test the Reviewer agent.
+
+### Phase 7.3 – Decision Agent
+
+- [x] Prepare the Decision agent scaffold.
+- [ ] Define the InvestmentReport model.
+- [ ] Implement the Decision agent.
+- [ ] Provide access to analytical findings, evidence, and the review result.
+- [ ] Assess investment attractiveness.
+- [ ] Assess investment risk.
+- [ ] Suggest and justify an investment horizon.
+- [ ] Identify arguments for and against the investment.
+- [ ] Formulate an investment thesis.
+- [ ] Identify conditions that could invalidate the thesis.
+- [ ] Define conditions worth monitoring.
+- [ ] Communicate assessment uncertainty.
+- [ ] Handle insufficient evidence.
+- [ ] Validate the final report and its references.
+- [ ] Expose the complete report through the CLI.
+- [ ] Verify a real multi-agent trace from parallel analysis through Reviewer and Decision to the final report.
+
+**Optional:** Introduce one bounded correction round based on reviewer findings.
+
+**Definition of Done:** The system produces a complete investment report based on specialized analyses, verified evidence, and reviewed findings.
+
+---
+
+## Phase 8 – Persistence and API
+
+Transform the analytical workflow into an application with persistent history.
+
+- [x] Configure SQLite and SQLAlchemy.
+- [x] Prepare the initial analysis history model.
+- [ ] Extend the database schema to support analysis runs.
+- [ ] Implement the report repository.
+- [ ] Save analysis execution statuses.
+- [ ] Save input snapshots and calculated indicators.
+- [ ] Save individual agent findings.
+- [ ] Save evidence and final reports.
+- [ ] Save model versions and execution metadata.
+- [ ] Implement the analysis-start endpoint.
+- [ ] Implement the analysis-status endpoint.
+- [ ] Implement the report retrieval endpoint.
+- [ ] Implement JSON report export.
+- [ ] Implement the analysis history endpoint.
+- [ ] Handle execution errors and incomplete reports.
+- [ ] Test persistence and API behavior.
+
+**Definition of Done:** The analytical workflow is available through a REST API. Completed analyses can be retrieved together with their original data and evidence.
+
+---
+
+## Phase 9 – Frontend
+
+Complete the minimal Streamlit user interface.
+
+- [x] Prepare the frontend application.
+- [x] Establish communication with FastAPI.
+- [ ] Add a new-analysis form.
+- [ ] Add company name or ticker entry.
+- [ ] Handle unknown and ambiguous company names.
+- [ ] Display the resolved company and instrument.
+- [ ] Display analysis execution status.
+- [ ] Present the financial data and calculated indicators.
+- [ ] Present individual agent findings.
+- [ ] Present the investment report.
+- [ ] Display evidence and clickable source links.
+- [ ] Clearly display missing data and uncertainties.
+- [ ] Display analysis history.
+- [ ] Allow users to open previous reports.
+- [ ] Allow JSON report export.
+- [ ] Automate the complete UC1 E2E test through Streamlit and FastAPI with fixed provider responses. Submit a name or ticker, inspect the report and sources, then reopen the saved report.
+
+**Definition of Done:** The user can perform an investment analysis, inspect its sources, and revisit historical reports without interacting with the code.
+
+---
+
+## Phase 10 – Evaluation and Hardening
+
+Evaluate the analytical quality and prepare the project for delivery.
+
+### Phase 10.1 – Evaluation Dataset
+
+- [ ] Define evaluation criteria.
+- [ ] Prepare representative companies from different industries.
+- [ ] Include profitable and unprofitable companies.
+- [ ] Include incomplete and unavailable data cases.
+- [ ] Prepare verified reference financial facts and calculations.
+- [ ] Prepare reference document passages and evidence.
+- [ ] Freeze input snapshots and document versions for reproducible comparisons.
+
+### Phase 10.2 – Comparative Evaluation
+
+- [ ] Evaluate the plain LLM baseline.
+- [ ] Evaluate the single-agent workflow without RAG.
+- [ ] Evaluate the single-agent workflow with RAG.
+- [ ] Evaluate the complete multi-agent workflow with RAG.
+- [ ] Compare factual correctness.
+- [ ] Compare calculation correctness.
+- [ ] Compare source attribution and evidence quality.
+- [ ] Compare risk coverage.
+- [ ] Compare unsupported claims.
+- [ ] Compare report completeness.
+- [ ] Compare execution time and cost.
+- [ ] Compare all four variants on the same frozen cases, preferably in LangSmith. Link results to traces, prompt revisions, model versions and parameters.
+- [ ] Identify limitations and failure patterns.
+
+### Phase 10.3 – Reliability and Security
+
+- [ ] Test invalid and ambiguous company inputs.
+- [ ] Test unsupported instruments.
+- [ ] Test missing and conflicting financial data.
+- [ ] Test API authentication and rate-limit failures.
+- [ ] Test provider outages.
+- [ ] Test LLM and individual agent failures.
+- [ ] Test prompt injection through external documents.
+- [ ] Perform a final secret review of tracked files, Git history, CI logs, traces and demo materials before delivery.
+- [ ] Verify execution and cost limits.
+- [ ] Run offline unit and integration tests and verify the Phase 9 E2E scenario through Docker Compose. Record the final CI result.
+
+### Phase 10.4 – Documentation and Delivery
+
+- [ ] Update architecture documentation.
+- [x] Document the investment methodology in [UC1](docs/uc1.md#methodology-and-evaluation).
+- [ ] Document agent responsibilities and available tools.
+- [ ] Document data providers and known limitations.
+- [ ] Document the RAG pipeline.
+- [ ] Document the evaluation methodology and results.
+- [ ] Prepare startup and configuration instructions.
+- [ ] Check coding-agent instructions and configuration against the repository and audit [AGENTS_REPORT.md](AGENTS_REPORT.md) for accurate usage, corrections and verification claims.
+- [ ] Rehearse a five-minute business pitch covering the user problem, solution, value and limitations.
+- [ ] Rehearse an approximately ten-minute live technical demonstration of UC1, cited evidence, tool calls, RAG, agent traces and evaluation findings.
+- [ ] Match each assessment criterion to delivery evidence and confirm formal submission requirements.
+
+**Definition of Done:** A functional, evaluated, reproducible, and documented TEG project.
+
+---
+
+## Future Extensions – Outside the TEG MVP
+
+- Quarterly and trailing-twelve-month financial metrics.
+- Additional currencies and international markets.
+- Sector-specific financial analysis.
+- Peer company comparisons.
+- Advanced valuation models.
+- Company screening.
+- Portfolio monitoring and portfolio-level analysis.
+- Periodic and event-driven analyses.
+- Real-time market data.
+- Paper trading.
+- Automated trading with explicit authorization and safeguards.
+- Migration to PostgreSQL if needed.
+
+---
+
+## Implementation Workflow
+
+For each implementation increment:
+
+1. Assign a team owner to the task and agree on its purpose.
+2. Agree on the expected behavior and technical approach.
+3. Inspect the existing implementation.
+4. Define one bounded task for the coding agent.
+5. Define acceptance criteria and required tests.
+6. Implement the task.
+7. Review the changes, tests, and known limitations.
+8. Update documentation and mark only verified checklist items complete.
+9. Open a pull request linked to the task. Record another team member's review and resolve feedback before merging.
+
+Do not implement unrelated features or make substantial architectural changes without prior agreement.
