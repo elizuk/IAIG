@@ -1,80 +1,129 @@
 # Architecture
 
-Investment Assistant is a modular monolith prepared for a hackathon MVP. Business logic lives in one backend application. Docker Compose runs that application next to a Streamlit UI and a Qdrant database.
+## Current architecture
 
-## Modular monolith
+IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
 
-The backend is one Python process. Agents, the LangGraph workflow, the RAG pipeline, HTTP routes, and SQLAlchemy sessions are modules in that process. They share configuration and can share database sessions later. There is no per-agent service, queue, or separate API.
+FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint.
 
-Three containers are enough for the MVP:
+### Company acquisition workflow
 
-| Container | Image | Responsibility |
+```mermaid
+flowchart TD
+    Resolve["GET /api/v1/companies/resolve"] --> Catalog["CompanyCatalog · SEC listings"]
+    API["GET /api/v1/companies/snapshot"] --> Service["CompanySnapshotService"]
+    CLI["python -m app.cli"] --> Service
+    Service --> Catalog
+    Catalog --> Match{"Exactly one listing?"}
+    Match -->|"No or catalog unavailable"| Error["Lookup error"]
+    Match -->|"Yes · resolve endpoint"| Listing["CompanyListing"]
+    Match -->|"Yes · snapshot"| Verify["SEC submissions and latest original 10-K cover"]
+    Verify --> Eligible{"Common stock, matching exchange and US incorporation confirmed?"}
+    Eligible -->|"No or filing unavailable"| Early["Return snapshot with listing and instrument issue"]
+    Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
+    Market --> Facts["SEC Company Facts by CIK"]
+    Facts -->|"Payload available"| Normalize["Calculate annual performance and latest indicators, checking splits for eligible P/E inputs"]
+    Facts -->|"Request or validation failed"| Output["Return AnalysisContext with available data and issues"]
+    Normalize --> Output
+```
+
+### Technical decisions and trade-offs
+
+- **Lookup.** The SEC catalog matches exact ticker, normalized exact name, then whole words. Ambiguous names return candidates for share-class selection. The process cache refreshes on demand after 24 hours, with a 60-second cooldown after failure. Stale matches remain usable after a failed refresh. Misses then report catalog unavailability.
+- **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
+- **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
+- **Market price.** Massive supplies a single unadjusted daily bar (`adjusted=false`) to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
+- **Partial results.** Requests run sequentially with timeouts and no general retry. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
+
+### Errors and partial results
+
+| Condition | HTTP behavior | CLI behavior |
 | --- | --- | --- |
-| `backend` | Built from `backend/Dockerfile` (`python:3.14-slim`) | HTTP API, agent workflow, RAG clients, SQLite |
-| `frontend` | Built from `frontend/Dockerfile` (`python:3.14-slim`) | User interface only |
-| `qdrant` | `qdrant/qdrant:v1.20.2` | Persistent vector storage |
+| Invalid input, no match or multiple matches | `422`, `404` or `409` respectively. A multiple-match result includes up to ten candidate listings. | Exit `2`. Lookup failures are JSON. Argument parsing errors print usage. |
+| Catalog unavailable | `503` | JSON error and exit `1` |
+| One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
+| Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
 
-The frontend does not import backend code. It learns about the API only through HTTP.
+Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
-## Frontend and backend
+### Financial processing
 
-Compose sets `BACKEND_URL=http://backend:8000` on the frontend. The Streamlit app calls `GET /health` on that URL and shows whether the API is available. Later screens will use the same base URL for analysis requests.
+`AnalysisContext` extends `CompanySnapshot` for both FastAPI and the CLI. One submissions response and one Company Facts response supply all years. `financial_facts` holds the latest year, `historical_facts` maps earlier reporting dates to facts, and `performance` contains margins and changes. Each `evidence_id` identifies a source location within the run. Consumers should inspect both `issues` and individual indicator reasons. LangGraph does not yet consume this context.
 
-The API listens on `0.0.0.0:8000` inside the container and is published on the host as port 8000. Current routes:
+Issues retain their codes and add a category (missing, conflicting, stale or unsupported) and a date where applicable. Relative to the UTC acquisition date, a close older than seven calendar days or a latest fiscal year-end older than 15 months triggers a warning. These thresholds allow for market closures and annual filing delays. Warnings preserve values and alone do not change CLI exit status. Prior comparison years are exempt.
 
-- `GET /health` returns `{"status": "ok"}` when the process is up.
-- `GET /api/v1/status` reports the environment and whether SQLite, Qdrant, the LLM, embeddings, and market data are configured. It checks SQLite locally. It does not call Qdrant or an external API.
+Normalizers reuse the SEC Company Facts payload. They select USD `FY` observations matching the original `10-K` accession, filing date and reporting end. Identical observations collapse. Conflicts are withheld and missing amounts stay absent. Later comparatives and restatements never fill gaps. Standard US-GAAP tag coverage excludes some issuer-specific disclosures, transition periods and other currencies.
 
-Startup creates the SQLite file. Missing provider keys do not stop the process.
+#### Annual performance
 
-## Backend and Qdrant
+Annual facts span 350–380 days. The normalizer flags mismatched periods and withholds income statement facts if they disagree among themselves. Cash flow inputs remain independently traceable. `select_annual_filings` keeps the supplied latest reporting date and up to two earlier distinct dates for that CIK. It uses supplied metadata without fetching archives. Identical references collapse. Competing originals leave an empty date with `ambiguous_filing`.
 
-Compose sets `QDRANT_URL=http://qdrant:6333` on the backend. The retriever in `backend/app/rag/retriever.py` reads that URL. Search is still a placeholder, so application startup does not open a Qdrant connection.
+For each year, `calculate_cash_flow(facts, report_date)` subtracts nonnegative PP&E payments (`PaymentsToAcquirePropertyPlantAndEquipment`) from signed operating cash flow (`NetCashProvidedByUsedInOperatingActivities`). Only these exact tags qualify. Negative payments are flagged, never inverted. Free cash flow may be negative. Its margin is 100 × free cash flow / positive revenue. Inputs must share a fiscal period, USD unit and filing.
 
-The backend waits until the Qdrant healthcheck passes, then starts. Qdrant data is stored on the `qdrant_data` volume at `/qdrant/storage`. Host access for local development is published only on `127.0.0.1:6333`.
+The latest snapshot returns both indicators in `cash_flow` when Company Facts is available. Missing or conflicting facts produce acquisition issues and a partial CLI result. Missing or nonpositive revenue leaves supported free cash flow intact. Historical normalization exposes the same inputs per date for separate calculation.
 
-## LangGraph orchestration
+`normalize_historical_facts` maps each date to facts and issues. `calculate_historical_performance(history)` returns results newest first. Each date has the two margins from `calculate_profitability(snapshot)`, followed by three changes against the next older date when present. Three dates yield 12 indicators.
 
-`backend/app/workflows/investment_workflow.py` is the workflow entry point. Five agents are ordinary Python classes:
-
-| Module | Responsibility in the workflow |
+| Indicator | Calculation |
 | --- | --- |
-| `fundamental_agent` | Company filings and financial statements |
-| `market_agent` | Price, volume, and market context |
-| `risk_agent` | Downside scenarios and other material risks |
-| `reviewer_agent` | Consistency across the three findings |
-| `decision_agent` | Recommendation from the completed review |
+| Net profit margin, operating margin | Corresponding income × 100 / positive revenue (%) |
+| Revenue growth YoY | (Current − previous revenue) × 100 / previous revenue (%). Current revenue must be nonnegative and previous revenue positive. |
+| Net income change, operating income change | Current − previous amount (signed USD), including losses and zero |
 
-Fundamental, market, and risk analysis share one workflow state and run in parallel. The reviewer runs after all three have written their findings. The decision agent runs last. Each agent accepts an `AnalysisRequest` and returns its own finding model. The current bodies return placeholders and do not call a model or an external data source.
+Margins require matching annual periods and filing references. Comparisons retain both originals and require consecutive fiscal years, contiguous dates and reporting ends 350–380 days apart. A `nonconsecutive_periods` issue on the older date blocks that pair. No period is skipped to bridge a gap.
 
-`backend/app/services/llm_provider.py` defines the completion interface those agents can use later. An empty `LLM_PROVIDER` yields a provider that refuses completions. A configured name is accepted, and the adapter for an external API or a local runtime such as Ollama is still to be added.
+#### Financial health
 
-## SQLite persistence
+`normalize_balance_sheet_facts` selects instant observations for the latest annual filing. Only equity may be negative. The snapshot service passes balances, limitations and the selected reporting date to `calculate_financial_health`. Each result requires one supported USD fact per input matching that date, with a common known fiscal year, accession, filing date and filing URL.
 
-SQLAlchemy opens a SQLite file at `DATABASE_PATH`. In Compose that path is `/data/investments.db` on the `backend_data` volume. Local runs default to `data/investments.db` under the working directory.
+`CompanySnapshot.financial_health` contains four results in the order below when Company Facts is available. Otherwise the list is empty. Indicator limitations appear on each affected result and leave acquisition issues and CLI exit codes unchanged.
 
-`backend/app/database/connection.py` creates the engine, the session factory, and tables. `AnalysisHistory` in `backend/app/database/models.py` is the example table for a later analysis record (`subject`, `summary`, `created_at`). The workflow does not write rows yet.
+| Indicator | Calculation |
+| --- | --- |
+| Total debt (USD) | `ShortTermBorrowings` + `LongTermDebtCurrent` + `LongTermDebtNoncurrent` |
+| Net debt (USD) | Total debt − `CashAndCashEquivalentsAtCarryingValue`. Negative values are valid. |
+| Debt-to-equity (ratio) | Total debt / positive parent equity (`StockholdersEquity`) |
+| Current ratio | `AssetsCurrent` / positive `LiabilitiesCurrent` |
 
-Session handling stays the same if the database URL changes. `build_database_url()` passes a `postgresql://` or `postgresql+psycopg://` value through and continues to build a SQLite URL for a filesystem path.
+Reported zero debt components count. Missing components block all three debt measures. The current ratio remains available when both current balances are supported. `CommercialPaper` is optional detail within short-term borrowing and cannot replace or supplement the aggregate. Paper exceeding the aggregate flags incompatible coverage. `LongTermDebt` overlaps both maturities. `Assets` and `Liabilities` remain separate balances, and total liabilities cannot substitute for debt.
 
-## RAG and external data
+Operating leases, separate finance leases and combined debt-and-lease tags are excluded to avoid overlap. Embedded leases cannot be isolated. Custom classifications can still leave debt coverage incomplete. See the [verified filing examples](../backend/tests/fixtures/README.md#balance-sheet-verification).
 
-RAG is part of the backend package:
+### Module responsibility map
 
-- `rag/pipeline.py` will chunk source documents.
-- `rag/embeddings.py` selects an embedding provider from `EMBEDDING_PROVIDER` and `EMBEDDING_MODEL`. No model is loaded yet.
-- `rag/retriever.py` will query the `documents` collection in Qdrant.
+| Module | Responsibility today |
+| --- | --- |
+| [`app/main.py`](../backend/app/main.py), [`app/config.py`](../backend/app/config.py) | FastAPI entry point, SQLite startup/shutdown and environment settings |
+| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors |
+| [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
+| [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
+| [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
+| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
+| [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
+| [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
+| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
+| [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
+| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | Interfaces and placeholders for completions, embeddings, ingestion and retrieval |
+| [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
-`tools/sec_edgar.py` and `tools/market_data.py` are client interfaces. No market-data vendor is selected, and neither client runs during startup.
+### Data contracts
 
-## Future migration
+Dates serialize as ISO dates and Decimal values as JSON strings. Session, reporting, filing and gathering dates refer to distinct events.
 
-These changes fit the current layout when the MVP needs them:
+| Model | Contract |
+| --- | --- |
+| `CompanyListing`, `CompanyIdentity` | Both carry issuer name and ten-digit SEC CIK with leading zeros. The lookup route returns the listing with ticker and exchange. |
+| `FilingReference` | Form, accession, filing and reporting dates, primary document URL and CIK. |
+| `InstrumentVerification`, `InstrumentIdentity` | Cover classification, title, venue, jurisdiction and evidence. A confirmed title still needs eligibility checks before emitting ticker, exchange and `common_stock`. |
+| `ClosingPrice` | Ticker, positive finite USD close, New York session date and provider evidence without API keys. |
+| `CompanySnapshot`, `DataIssue` | UTC gathering time, issuer, listing, optional verification, instrument and price, annual facts and issues. Issues carry component, code, message and optional metric. |
+| `Evidence` | Source and URL with optional accession, filing date and locator. SEC facts identify Item 8 and the XBRL tag. |
+| `FinancialFact`, `BalanceSheetFact` | Finite USD amount, metric and evidence. Annual facts carry start, end, fiscal year and `FY`. Balances carry `report_date` and fiscal year when known. |
+| `FinancialIndicator` | Metric, formula, unit (`%`, `USD` or `ratio`), candidate facts with evidence and identifiable dates. Point balances use only `period_end`. Comparisons add comparison dates and list current inputs first. Available results have finite Decimal values. Unavailable results have null values and reasons. |
 
-- Choose an LLM adapter behind `LLMProvider`, including a local runtime such as Ollama, by reading `LLM_PROVIDER`.
-- Choose an embedding model behind `EmbeddingProvider` and implement chunking plus Qdrant upserts in the existing RAG modules.
-- Implement SEC EDGAR and a market-data client behind the current tool classes.
-- Move from SQLite to PostgreSQL by supplying a PostgreSQL URL and installing the matching driver. Table models and session code stay in `backend/app/database`.
-- Fill `evaluation/` with fixtures once the agents produce real findings.
+## Target architecture
 
-The process boundary can stay as it is while those pieces grow. Splitting agents into their own services is unnecessary for this MVP.
+The [UC1 specification](uc1.md) defines the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
+
+Relevant filings are intended to be retrieved and indexed on demand. The `LLMProvider` interface and the Qdrant configuration are scaffolding for the future adapters and retrieval pipeline. The provider and model selections remain open.

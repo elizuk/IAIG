@@ -1,13 +1,30 @@
-"""API response schemas."""
+"""Schemas for HTTP responses, company and instrument data, and the agent scaffold."""
 
-from pydantic import BaseModel, Field
+from datetime import date, datetime
+from decimal import Decimal
+from hashlib import sha256
+from typing import Literal
+
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 class HealthResponse(BaseModel):
+    """Liveness response used by Compose and Streamlit."""
+
     status: str = Field(examples=["ok"])
 
 
 class DependencyStatus(BaseModel):
+    """Database connectivity and configuration flags for other dependencies."""
+
     database: str
     qdrant: str
     llm: str
@@ -16,6 +33,8 @@ class DependencyStatus(BaseModel):
 
 
 class StatusResponse(BaseModel):
+    """Application metadata and dependency states returned by ``/api/v1/status``."""
+
     name: str
     version: str
     environment: str
@@ -23,13 +42,268 @@ class StatusResponse(BaseModel):
 
 
 class AnalysisRequest(BaseModel):
-    """Subject passed into an agent. ``subject`` is typically a ticker."""
+    """Text input to the current LangGraph scaffold, typically a ticker."""
 
     subject: str = Field(min_length=1)
 
 
+# Company lookup and instrument verification
+
+
+class CompanyListing(BaseModel):
+    """A catalog entry linking a listed ticker and exchange to an SEC registrant."""
+
+    name: str = Field(min_length=1)
+    ticker: str = Field(min_length=1)
+    exchange: str = Field(min_length=1)
+    # A CIK is stored as text to preserve the leading zeros used by SEC APIs.
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+
+
+class CompanyIdentity(BaseModel):
+    """The SEC registrant associated with filings and company-level financial facts."""
+
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+    name: str = Field(min_length=1)
+
+
+class InstrumentIdentity(BaseModel):
+    """The specific common-stock listing used for instrument-level prices in UC1."""
+
+    ticker: str = Field(min_length=1)
+    exchange: str = Field(min_length=1)
+    instrument_type: Literal["common_stock"]
+
+
+class Evidence(BaseModel):
+    """Source URL with optional filing and location details for tracing a claim."""
+
+    source: str = Field(min_length=1)
+    url: HttpUrl
+    accession_number: str | None = None
+    filed_on: date | None = None
+    locator: str | None = None
+
+    @computed_field
+    @property
+    def evidence_id(self) -> str:
+        """Identical source locations share one citation across indicator inputs."""
+        key = (self.source, str(self.url), self.accession_number, self.filed_on, self.locator)
+        return "ev_" + sha256(repr(key).encode()).hexdigest()[:16]
+
+
+class ClosingPrice(BaseModel):
+    """Unadjusted market close for one instrument and trade date."""
+
+    ticker: str = Field(min_length=1)
+    close: Decimal = Field(gt=0, allow_inf_nan=False)
+    adjusted: bool | None = None
+    currency: str
+    session_date: date
+    source: str
+    evidence: Evidence | None = None
+
+
+class InstrumentVerification(BaseModel):
+    """Result of classifying a ticker from one SEC filing cover page.
+
+    ``unsupported`` means the filing identifies a class outside UC1.
+    ``unconfirmed`` means the filing did not establish an eligible class.
+    """
+
+    ticker: str = Field(min_length=1)
+    status: Literal["confirmed", "unsupported", "unconfirmed"]
+    exchange: str | None = None
+    instrument_type: Literal["common_stock"] | None = None
+    single_common_class: bool = False
+    security_title: str | None = None
+    incorporation_jurisdiction: str | None = None
+    evidence: Evidence | None = None
+
+
+FinancialMetric = Literal[
+    "revenue",
+    "net_income",
+    "operating_income",
+    "operating_cash_flow",
+    "capital_expenditure",
+    "diluted_eps",
+]
+
+
+class FinancialFact(BaseModel):
+    """A reported financial amount for one fiscal year."""
+
+    metric: FinancialMetric
+    value: Decimal = Field(allow_inf_nan=False)
+    unit: Literal["USD", "USD/shares"]
+    period_start: date
+    period_end: date
+    fiscal_year: int
+    fiscal_period: Literal["FY"]
+    evidence: Evidence
+
+    @field_validator("unit")
+    @classmethod
+    def validate_unit(cls, unit: str, info: ValidationInfo) -> str:
+        metric = info.data.get("metric")
+        expected = "USD/shares" if metric == "diluted_eps" else "USD"
+        if unit != expected:
+            raise ValueError(f"{metric} requires {expected}")
+        return unit
+
+
+BalanceSheetMetric = Literal[
+    "total_assets",
+    "current_assets",
+    "total_liabilities",
+    "current_liabilities",
+    "shareholders_equity",
+    "cash_and_cash_equivalents",
+    "short_term_borrowings",
+    "commercial_paper",
+    "long_term_debt_current",
+    "long_term_debt_noncurrent",
+]
+
+
+class BalanceSheetFact(BaseModel):
+    """A reported USD balance at the annual reporting date."""
+
+    metric: BalanceSheetMetric
+    value: Decimal = Field(allow_inf_nan=False)
+    unit: Literal["USD"]
+    report_date: date
+    fiscal_year: int | None = None
+    evidence: Evidence
+
+    @model_validator(mode="after")
+    def validate_balance(self) -> "BalanceSheetFact":
+        if self.metric != "shareholders_equity" and self.value < 0:
+            raise ValueError("Only shareholders' equity may be negative")
+        return self
+
+
+class FinancialIndicator(BaseModel):
+    """One financial result with the reported facts considered for it."""
+
+    metric: Literal[
+        "net_profit_margin",
+        "operating_margin",
+        "revenue_growth_yoy",
+        "net_income_change",
+        "operating_income_change",
+        "total_debt",
+        "net_debt",
+        "debt_to_equity",
+        "current_ratio",
+        "annual_pe",
+        "free_cash_flow",
+        "free_cash_flow_margin",
+    ]
+    value: Decimal | None = Field(allow_inf_nan=False)
+    unit: Literal["%", "USD", "ratio"] = "%"
+    period_start: date | None = None
+    period_end: date | None = None
+    comparison_period_start: date | None = None
+    comparison_period_end: date | None = None
+    formula: str
+    inputs: list[FinancialFact | BalanceSheetFact]
+    status: Literal["available", "unavailable"]
+    reason: str | None = None
+
+    @model_validator(mode="after")
+    def validate_result(self) -> "FinancialIndicator":
+        if self.metric in ("debt_to_equity", "current_ratio", "annual_pe"):
+            expected_unit = "ratio"
+        elif self.metric in (
+            "net_income_change",
+            "operating_income_change",
+            "total_debt",
+            "net_debt",
+            "free_cash_flow",
+        ):
+            expected_unit = "USD"
+        else:
+            expected_unit = "%"
+        if self.unit != expected_unit:
+            raise ValueError(f"{self.metric} requires {expected_unit}")
+        if self.status == "available":
+            if self.value is None or self.reason is not None:
+                raise ValueError("Available indicators require a value and no reason")
+        elif self.value is not None or not (self.reason or "").strip():
+            raise ValueError("Unavailable indicators require a reason and no value")
+        return self
+
+
+class SplitCheck(BaseModel):
+    ticker: str
+    start: date
+    end: date
+    unchanged: bool
+    evidence: Evidence
+
+
+class AnnualPE(FinancialIndicator):
+    metric: Literal["annual_pe"] = "annual_pe"
+    unit: Literal["ratio"] = "ratio"
+    formula: str = "Unadjusted close / annual diluted EPS (not TTM)"
+    price: ClosingPrice | None
+    split_check: SplitCheck | None = None
+
+
+class DataIssue(BaseModel):
+    component: Literal["instrument", "market", "financials"]
+    code: str
+    message: str
+    metric: FinancialMetric | None = None
+    period_end: date | None = None
+
+    @computed_field
+    @property
+    def category(self) -> Literal["missing", "conflicting", "stale", "unsupported"]:
+        if self.code in {"stale_price", "stale_annual"}:
+            return "stale"
+        if self.code in {
+            "ambiguous_filing",
+            "conflicting_facts",
+            "conflicting_periods",
+            "invalid_response",
+        }:
+            return "conflicting"
+        if self.code in {"unsupported_instrument", "invalid_capex", "nonconsecutive_periods"}:
+            return "unsupported"
+        return "missing"
+
+
+class CompanySnapshot(BaseModel):
+    """One acquisition result keyed by registrant and verified instrument."""
+
+    gathered_at: datetime
+    company: CompanyIdentity
+    listing: CompanyListing
+    instrument: InstrumentIdentity | None = None
+    instrument_verification: InstrumentVerification | None = None
+    closing_price: ClosingPrice | None = None
+    financial_facts: list[FinancialFact] = Field(default_factory=list)
+    financial_health: list[FinancialIndicator] = Field(default_factory=list)
+    annual_pe: AnnualPE | None = None
+    cash_flow: list[FinancialIndicator] = Field(default_factory=list)
+    issues: list[DataIssue] = Field(default_factory=list)
+
+
+class AnalysisContext(CompanySnapshot):
+    """The latest snapshot plus earlier annual facts and all annual performance results."""
+
+    historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
+    performance: list[FinancialIndicator] = Field(default_factory=list)
+
+
+# Contracts used by the placeholder agent workflow
+
+
 class AgentFinding(BaseModel):
-    """Structured result produced by one agent. Analysis is not implemented yet."""
+    """Shared result fields for each node in the current workflow scaffold."""
 
     agent: str
     subject: str
@@ -38,22 +312,32 @@ class AgentFinding(BaseModel):
 
 
 class FundamentalFinding(AgentFinding):
+    """Output from the company fundamentals branch."""
+
     agent: str = "fundamental"
 
 
 class MarketFinding(AgentFinding):
+    """Output from the market context branch."""
+
     agent: str = "market"
 
 
 class RiskFinding(AgentFinding):
+    """Output from the investment risk branch."""
+
     agent: str = "risk"
 
 
 class ReviewFinding(AgentFinding):
+    """Reviewer output. The scaffold's sources field contains agent names."""
+
     agent: str = "reviewer"
     sources: list[str] = Field(default_factory=list)
 
 
 class DecisionFinding(AgentFinding):
+    """Final workflow output. The scaffold currently leaves the outcome undecided."""
+
     agent: str = "decision"
     outcome: str = "undecided"
