@@ -33,7 +33,7 @@ flowchart TD
 - **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
 - **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
 - **Market price.** Massive supplies a single unadjusted daily bar (`adjusted=false`) to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
-- **Partial results.** Requests run sequentially with timeouts and no general retry. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
+- **Partial results.** Requests run sequentially with a 10-second timeout and up to three attempts for timeouts, connection errors and HTTP 429 or 5xx. Authentication failures and invalid payloads are not retried. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
 
 ### Errors and partial results
 
@@ -97,6 +97,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors |
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
+| [`app/tools/http.py`](../backend/app/tools/http.py) | Bounded retries for transient SEC and Massive HTTP failures |
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |

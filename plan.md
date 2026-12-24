@@ -114,7 +114,7 @@ Provide reliable access to real company data without involving an LLM.
 - [x] Prepare provider response fixtures and acquisition tests.
 - [x] Expose the acquisition snapshot through FastAPI.
 - [x] Expose the acquisition snapshot through the JSON CLI.
-- [ ] Implement bounded retries for transient provider errors.
+- [x] Implement bounded retries for transient provider errors.
 
 **Definition of Done:** Given a supported company name or ticker, the system returns a structured acquisition snapshot with dated market data, available financial facts, source references, and data issues.
 

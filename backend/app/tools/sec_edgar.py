@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from app.config import get_settings
 from app.models.schemas import CompanyListing, Evidence, InstrumentVerification
+from app.tools.http import get as provider_get
 
 COMPANY_CATALOG_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions"
@@ -170,7 +171,7 @@ class SecEdgarClient:
             raise ValueError("An SEC CIK must contain exactly ten digits.")
 
         try:
-            response = httpx.get(
+            response = provider_get(
                 f"{COMPANY_FACTS_URL}/CIK{cik}.json",
                 headers={"User-Agent": self.user_agent},
                 timeout=10.0,
@@ -194,7 +195,7 @@ class SecEdgarClient:
     def list_companies(self) -> tuple[CompanyListing, ...]:
         """Load exchange listings, skipping invalid rows in a valid SEC catalog."""
         try:
-            response = httpx.get(
+            response = provider_get(
                 COMPANY_CATALOG_URL, headers={"User-Agent": self.user_agent}, timeout=10.0
             )
             response.raise_for_status()
@@ -248,7 +249,7 @@ class SecEdgarClient:
             raise ValueError("An SEC CIK must contain exactly ten digits.")
 
         try:
-            response = httpx.get(
+            response = provider_get(
                 f"{SUBMISSIONS_URL}/CIK{cik}.json",
                 headers={"User-Agent": self.user_agent},
                 timeout=10.0,
@@ -312,7 +313,7 @@ class SecEdgarClient:
         """Download the selected filing and verify the ticker against its cover page."""
         document_url = str(filing.url)
         try:
-            response = httpx.get(
+            response = provider_get(
                 document_url, headers={"User-Agent": self.user_agent}, timeout=10.0
             )
             response.raise_for_status()

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.models.schemas import ClosingPrice, Evidence, SplitCheck
+from app.tools.http import get as provider_get
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ class MarketDataClient:
         ticker_path = quote(provider_symbol, safe="")
         url = f"https://api.massive.com/v2/aggs/ticker/{ticker_path}/prev"
         try:
-            response = httpx.get(
+            response = provider_get(
                 url,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 # Request the price observed in that session without split adjustments.
@@ -157,7 +158,7 @@ class MarketDataClient:
         )
         evidence = Evidence(source="Massive", url=str(url), locator="results")
         try:
-            response = httpx.get(
+            response = provider_get(
                 str(url), headers={"Authorization": f"Bearer {self._api_key}"}, timeout=10.0
             )
             response.raise_for_status()
