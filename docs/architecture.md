@@ -124,6 +124,6 @@ Dates serialize as ISO dates and Decimal values as JSON strings. Session, report
 
 ## Target architecture
 
-The [UC1 specification](uc1.md) defines the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
+The [UC1 specification](uc1.md) defines the user problem, the role of GenAI, and the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
 
 Relevant filings are intended to be retrieved and indexed on demand. The `LLMProvider` interface and the Qdrant configuration are scaffolding for the future adapters and retrieval pipeline. The provider and model selections remain open.

@@ -2,6 +2,14 @@
 
 UC1 is the target investment-analysis use case. The user enters one value, a US-listed company's name or ticker. The intended system resolves the company, gathers financial data and dated market data, and retrieves relevant SEC filings on demand. Fundamental, Market, and Risk analyze that evidence. Reviewer checks sources and contradictions before Decision synthesizes the findings. The application then saves the report and its sources in the analysis history.
 
+## User problem and solution
+
+The target user is someone assessing one US-listed operating company for a medium- or long-term holding decision. They need a reasoned view of investment horizon, risk, and attractiveness at the observed price, with sources they can check. Today that work is split across SEC filings, market prices, and hand-built calculations. Reported figures, filing narrative, and data gaps are easy to mix together, and a conclusion can look firmer than the evidence allows.
+
+IAIG takes one company name or ticker, builds one dated snapshot, calculates the agreed indicators in Python, and returns a saved report. The report suggests a horizon, assesses risk and attractiveness, cites material claims, and marks missing or conflicting data. Unknown and ambiguous names get a clear lookup result. Unsupported instruments stay outside the analysis.
+
+GenAI is used for interpretation, comparison, and synthesis: reading relevant filing passages, weighing fundamental, market, and risk findings, checking contradictions, and writing the thesis with its limits. Deterministic code remains responsible for lookup, eligibility, financial calculations, evidence identifiers, and numerical checks. A plain language-model answer is not enough for UC1, because material claims must stay tied to verifiable sources and calculated values.
+
 ## Implemented acquisition and acceptance
 
 The CLI and FastAPI return a shared `AnalysisContext` for eligible US-listed common stock. The listing must be confirmable from the latest original `10-K` under the [current eligibility rules](architecture.md#technical-decisions-and-trade-offs).

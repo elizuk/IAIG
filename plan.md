@@ -42,7 +42,7 @@ Portfolio monitoring, screening, automated trading, and order execution are outs
 
 Establish the project scope, analytical methodology, and technology decisions.
 
-- [ ] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
+- [x] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
 - [x] Define UC1 and its acceptance criteria.
 - [x] Limit UC1 to supported common stocks of US-incorporated companies.
 - [x] Select a modular monolith architecture.
