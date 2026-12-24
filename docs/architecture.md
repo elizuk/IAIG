@@ -4,7 +4,7 @@
 
 IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
 
-FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint.
+FastAPI and the CLI share one logging format. Startup and provider failures log operation names and error codes. API keys and the SEC contact header are not written to logs. FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint.
 
 ### Company acquisition workflow
 

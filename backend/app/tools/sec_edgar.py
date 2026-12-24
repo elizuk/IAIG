@@ -185,6 +185,9 @@ class SecEdgarClient:
             ):
                 raise ValueError("Invalid SEC Company Facts document.")
         except (httpx.HTTPError, ValueError) as exc:
+            logger.warning(
+                "SEC request failed operation=company_facts error=%s", type(exc).__name__
+            )
             raise SecCompanyFactsUnavailable("Could not load SEC Company Facts.") from exc
         return payload
 
@@ -206,6 +209,7 @@ class SecEdgarClient:
             ticker_index = fields.index("ticker")
             exchange_index = fields.index("exchange")
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("SEC request failed operation=catalog error=%s", type(exc).__name__)
             raise SecCatalogUnavailable("Could not load the SEC company catalog.") from exc
 
         listings = []
@@ -288,6 +292,7 @@ class SecEdgarClient:
                 )
                 filings.append(filing)
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("SEC request failed operation=filings error=%s", type(exc).__name__)
             raise SecFilingsUnavailable("Could not load SEC filing metadata.") from exc
 
         return filings
@@ -312,6 +317,9 @@ class SecEdgarClient:
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
+            logger.warning(
+                "SEC request failed operation=filing_document error=%s", type(exc).__name__
+            )
             raise SecFilingsUnavailable("Could not load the SEC filing document.") from exc
 
         return verify_instrument_type(

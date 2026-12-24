@@ -25,6 +25,7 @@ Development is guided by the team rather than delegated entirely to coding agent
 | Analysis context | Integrated annual performance, dated quality issues and evidence IDs | 190 offline tests passed. Ruff and Compose checks passed. Live AAPL CLI JSON round-tripped with 12 performance indicators and preserved price and split evidence. Three debt indicators lacked short-term borrowing data. |
 | UC1 problem statement | Documented the target user, the proposed solution and the role of GenAI in [UC1](docs/uc1.md#user-problem-and-solution) | Documentation review only. No code or runtime behavior changed. |
 | Dependency pins | Pinned direct backend and frontend requirements to the versions already used locally | Fresh Python 3.14 environments installed the pins. Backend suite: 190 passed. Ruff check, format check and `docker compose config --quiet` passed. Frontend resolved Streamlit 1.67.0 and requests 2.34.2. Docker images were not rebuilt. |
+| Application logging | Shared log setup for FastAPI, the CLI and provider failures | Backend suite: 193 passed. New tests confirmed startup and Massive failure logs omit API keys. Ruff check, format check and `docker compose config --quiet` passed. Live log output from a Compose run was not checked. |
 
 Test counts represent historical checkpoints. Current verification commands are documented in the [README](README.md).
 

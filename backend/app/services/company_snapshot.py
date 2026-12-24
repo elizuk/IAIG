@@ -1,5 +1,6 @@
 """Gather one company and instrument snapshot without running the analysis workflow."""
 
+import logging
 import re
 from calendar import monthrange
 from datetime import UTC, date, datetime
@@ -26,7 +27,14 @@ from app.services.financial_facts import (
     normalize_balance_sheet_facts,
 )
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
-from app.tools.sec_edgar import SecCompanyFactsUnavailable, SecEdgarClient, SecFilingsUnavailable
+from app.tools.sec_edgar import (
+    SecCatalogUnavailable,
+    SecCompanyFactsUnavailable,
+    SecEdgarClient,
+    SecFilingsUnavailable,
+)
+
+logger = logging.getLogger(__name__)
 
 US_JURISDICTIONS = set(
     "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV "
@@ -119,6 +127,23 @@ class CompanySnapshotService:
         Instrument verification gates both provider calls. After verification,
         a failure in one provider leaves the other provider's data usable.
         """
+        logger.info("Snapshot started")
+        try:
+            snapshot = self._gather(query)
+        except SnapshotLookupError as exc:
+            logger.info("Snapshot lookup failed code=%s", exc.code)
+            raise
+        except SecCatalogUnavailable:
+            logger.warning("Snapshot lookup failed code=catalog_unavailable")
+            raise
+        logger.info(
+            "Snapshot finished cik=%s issues=%s",
+            snapshot.company.cik,
+            len(snapshot.issues),
+        )
+        return snapshot
+
+    def _gather(self, query: str) -> AnalysisContext:
         query = query.strip()
         if not 1 <= len(query) <= 200:
             raise SnapshotLookupError(
