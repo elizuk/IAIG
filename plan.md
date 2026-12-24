@@ -86,7 +86,7 @@ Prepare a shared and reproducible development environment.
 - [x] Verify a successful [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027).
 - [ ] Confirm CI passes on a pull request without provider credentials.
 - [ ] Verify consistent application logging.
-- [ ] Establish reproducible dependency versions.
+- [x] Establish reproducible dependency versions.
 - [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
 
 **Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.

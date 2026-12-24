@@ -63,6 +63,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
+Direct backend and frontend dependencies are pinned in `backend/requirements.txt`, `backend/requirements-dev.txt` and `frontend/requirements.txt`. Transitive packages are resolved from those pins and are not listed separately.
+
 Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). Run `python -m pytest tests/test_company_snapshot.py` for acquisition and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
 
 To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `export DATABASE_PATH=data/investments.db` in Bash or `$env:DATABASE_PATH = "data/investments.db"` in PowerShell. This keeps SQLite under `backend/data/` when the root `.env` contains the Docker path.
@@ -71,7 +73,7 @@ To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `expor
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
+Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install the pinned `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
 
 ### Quality checks
 

@@ -24,6 +24,7 @@ Development is guided by the team rather than delegated entirely to coding agent
 | Annual P/E | Diluted EPS normalization, share-class and split checks, snapshot and CLI evidence | 188 offline tests passed. Ruff and Compose checks passed. Live AAPL close 338.65 USD divided by [FY2026 Item 8 diluted EPS](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) of 8.98 USD gave 37.71x on 2026-12-11. |
 | Analysis context | Integrated annual performance, dated quality issues and evidence IDs | 190 offline tests passed. Ruff and Compose checks passed. Live AAPL CLI JSON round-tripped with 12 performance indicators and preserved price and split evidence. Three debt indicators lacked short-term borrowing data. |
 | UC1 problem statement | Documented the target user, the proposed solution and the role of GenAI in [UC1](docs/uc1.md#user-problem-and-solution) | Documentation review only. No code or runtime behavior changed. |
+| Dependency pins | Pinned direct backend and frontend requirements to the versions already used locally | Fresh Python 3.14 environments installed the pins. Backend suite: 190 passed. Ruff check, format check and `docker compose config --quiet` passed. Frontend resolved Streamlit 1.67.0 and requests 2.34.2. Docker images were not rebuilt. |
 
 Test counts represent historical checkpoints. Current verification commands are documented in the [README](README.md).
 
