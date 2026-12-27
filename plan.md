@@ -213,7 +213,7 @@ Build the first analytical workflow using real financial data.
 ### Phase 4.1 – LLM Integration
 
 - [x] Implement the existing LLM provider interface.
-- [ ] Version prompt templates in the repository and track the prompt revision used by each run.
+- [x] Version prompt templates in the repository and track the prompt revision used by each run.
 - [ ] Configure and explain model parameters, including output limits and temperature where supported.
 - [ ] Validate structured model outputs against Pydantic schemas and handle invalid responses.
 - [ ] Handle model errors and timeouts.

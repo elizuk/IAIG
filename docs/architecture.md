@@ -4,7 +4,7 @@
 
 IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
 
-FastAPI and the CLI share one logging format. Startup and provider failures log operation names and error codes. API keys and the SEC contact header are not written to logs. FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint. When `LLM_PROVIDER=openai`, completions call the OpenAI Responses API with `gpt-6.2-sol` by default. Startup still succeeds without an LLM key.
+FastAPI and the CLI share one logging format. Startup and provider failures log operation names and error codes. API keys and the SEC contact header are not written to logs. FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint. When `LLM_PROVIDER=openai`, completions call the OpenAI Responses API with `gpt-6.2-sol` by default. Startup still succeeds without an LLM key. Prompt templates live in [`app/prompts`](../backend/app/prompts/) as `{id}.v{n}.md`. Each completion can record the revision used, such as `uc1_system@v1`.
 
 ### Company acquisition workflow
 
@@ -106,6 +106,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
+| [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | OpenAI completion adapter plus placeholders for embeddings, ingestion and retrieval |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
@@ -128,4 +129,4 @@ Dates serialize as ISO dates and Decimal values as JSON strings. Session, report
 
 The [UC1 specification](uc1.md) defines the user problem, the role of GenAI, and the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
 
-Relevant filings are intended to be retrieved and indexed on demand. Completions can already call OpenAI `gpt-6.2-sol` through `LLMProvider`. Embeddings, ingestion and retrieval remain placeholders. The embedding provider and model remain open.
+Relevant filings are intended to be retrieved and indexed on demand. Completions can already call OpenAI `gpt-6.2-sol` through `LLMProvider` and can record a versioned prompt revision. Embeddings, ingestion and retrieval remain placeholders. The embedding provider and model remain open. LangGraph agents do not yet load these prompts.

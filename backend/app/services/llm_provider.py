@@ -28,6 +28,7 @@ class LLMResult(BaseModel):
     content: str
     provider: str
     model: str
+    prompt_revision: str | None = None
 
 
 class LLMUnavailable(RuntimeError):
@@ -41,14 +42,26 @@ class LLMUnavailable(RuntimeError):
 class LLMProvider(Protocol):
     """Completion interface used by agents and workflows."""
 
-    def complete(self, messages: list[ChatMessage], *, model: str | None = None) -> LLMResult:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMResult:
         """Return a model completion for the given messages."""
 
 
 class UnconfiguredLLMProvider:
     """Stand-in used when ``LLM_PROVIDER`` is empty."""
 
-    def complete(self, messages: list[ChatMessage], *, model: str | None = None) -> LLMResult:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMResult:
         raise RuntimeError(
             "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
         )
@@ -60,7 +73,13 @@ class PendingLLMProvider:
     def __init__(self, provider_name: str) -> None:
         self.provider_name = provider_name
 
-    def complete(self, messages: list[ChatMessage], *, model: str | None = None) -> LLMResult:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMResult:
         raise NotImplementedError(
             f"LLM provider '{self.provider_name}' has no adapter yet. "
             "Add one for an external API or a local runtime such as Ollama."
@@ -77,7 +96,13 @@ class OpenAILLMProvider:
             DEFAULT_OPENAI_MODEL
         )
 
-    def complete(self, messages: list[ChatMessage], *, model: str | None = None) -> LLMResult:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMResult:
         if not self._api_key:
             _llm_unavailable("missing_api_key", "OpenAI API key is missing.")
 
@@ -110,8 +135,17 @@ class OpenAILLMProvider:
             _llm_unavailable("invalid_response", "OpenAI returned invalid completion data.", exc)
 
         content = _response_text(payload)
-        logger.info("OpenAI completion finished model=%s", resolved_model)
-        return LLMResult(content=content, provider="openai", model=resolved_model)
+        logger.info(
+            "OpenAI completion finished model=%s prompt_revision=%s",
+            resolved_model,
+            prompt_revision or "none",
+        )
+        return LLMResult(
+            content=content,
+            provider="openai",
+            model=resolved_model,
+            prompt_revision=prompt_revision,
+        )
 
 
 def get_llm_provider() -> LLMProvider:
