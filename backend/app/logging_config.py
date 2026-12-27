@@ -1,7 +1,8 @@
 """Process logging shared by FastAPI and the CLI.
 
-Log messages may include operation names, tickers, CIKs and error codes.
-They must not include API keys, authorization headers or SEC contact details.
+Log messages may include operation names, tickers, CIKs, error codes, model
+settings, latency and token counts. They must not include API keys,
+authorization headers, SEC contact details or prompt and completion text.
 """
 
 import logging

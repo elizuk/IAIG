@@ -59,6 +59,12 @@ def test_openai_completion_reads_output_text(monkeypatch):
             200,
             json={
                 "model": "gpt-6.2-sol",
+                "usage": {
+                    "input_tokens": 12,
+                    "output_tokens": 6,
+                    "total_tokens": 18,
+                    "output_tokens_details": {"reasoning_tokens": 2},
+                },
                 "output": [
                     {
                         "type": "message",
@@ -70,12 +76,19 @@ def test_openai_completion_reads_output_text(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", fake_post)
     result = OpenAILLMProvider(api_key="fixture-key").complete(
-        [ChatMessage(role="user", content="Summarize the evidence.")]
+        [ChatMessage(role="user", content="Summarize the evidence.")],
+        prompt_revision="uc1_system@v1",
     )
 
     assert result.content == "Hold for further review."
     assert result.provider == "openai"
     assert result.model == "gpt-6.2-sol"
+    assert result.latency_ms is not None
+    assert result.usage is not None
+    assert result.usage.input_tokens == 12
+    assert result.usage.output_tokens == 6
+    assert result.usage.reasoning_tokens == 2
+    assert result.usage.total_tokens == 18
 
 
 def test_missing_openai_key_does_not_send_a_request(monkeypatch):
@@ -220,3 +233,57 @@ def test_openai_incomplete_response_is_reported(monkeypatch):
     with pytest.raises(LLMUnavailable) as error:
         OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
     assert error.value.code == "incomplete"
+
+
+def test_completion_trace_omits_secrets_and_message_text(monkeypatch, caplog):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(
+            200,
+            json={
+                "usage": {"input_tokens": 9, "output_tokens": 4, "total_tokens": 13},
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "Secret filing excerpt."}],
+                    }
+                ],
+            },
+        ),
+    )
+    with caplog.at_level("INFO", logger="app.services.llm_provider"):
+        OpenAILLMProvider(api_key="fixture-key").complete(
+            [ChatMessage(role="user", content="Confidential prompt.")],
+            prompt_revision="plain_analysis@v1",
+        )
+
+    assert "OpenAI completion finished" in caplog.text
+    assert "prompt_revision=plain_analysis@v1" in caplog.text
+    assert "input_tokens=9" in caplog.text
+    assert "output_tokens=4" in caplog.text
+    assert "max_output_tokens=4096" in caplog.text
+    assert "reasoning_effort=medium" in caplog.text
+    assert "latency_ms=" in caplog.text
+    assert "fixture-key" not in caplog.text
+    assert "Bearer" not in caplog.text
+    assert "Confidential prompt." not in caplog.text
+    assert "Secret filing excerpt." not in caplog.text
+
+
+def test_timeout_trace_records_latency_without_the_api_key(monkeypatch, caplog):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(httpx.TimeoutException("slow")),
+    )
+    with caplog.at_level("WARNING", logger="app.services.llm_provider"):
+        with pytest.raises(LLMUnavailable) as error:
+            OpenAILLMProvider(api_key="fixture-key").complete(
+                [ChatMessage(role="user", content="Confidential prompt.")]
+            )
+    assert error.value.code == "timeout"
+    assert "OpenAI request failed code=timeout" in caplog.text
+    assert "latency_ms=" in caplog.text
+    assert "fixture-key" not in caplog.text
+    assert "Confidential prompt." not in caplog.text

@@ -24,7 +24,7 @@ Startup, health checks and automated backend tests require no provider credentia
 | --- | --- |
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
-| `LOG_LEVEL` | Optional. Defaults to `INFO`. Logs record operation names, CIKs and error codes. They do not record API keys or the SEC contact header. |
+| `LOG_LEVEL` | Optional. Defaults to `INFO`. Logs record operation names, CIKs, error codes, model settings, latency and token counts. They do not record API keys, the SEC contact header, prompt text or completion text. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Set `LLM_PROVIDER=openai` and an OpenAI API key for live completions. `LLM_MODEL` defaults to `gpt-6.2-sol`. Completions use a 30-second timeout, 4096 max output tokens and medium reasoning effort. Temperature is omitted because GPT-6.2 Sol with reasoning does not accept a custom value. Leave the provider and key empty for startup, health checks and automated tests. |
 | `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future retrieval. Leave them empty for current usage. |
 
