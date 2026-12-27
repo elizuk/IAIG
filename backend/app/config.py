@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://qdrant:6333"
     llm_provider: str = ""
     llm_api_key: str = ""
+    llm_model: str = "gpt-6.2-sol"
     embedding_provider: str = ""
     embedding_model: str = ""
     sec_user_agent: str = "InvestmentAssistant contact@example.com"
