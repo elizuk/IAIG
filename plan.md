@@ -55,7 +55,7 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Define the investment analysis methodology.
 - [x] Define the required financial metrics.
 - [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
-- [ ] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
+- [x] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
 - [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
 
 **Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.

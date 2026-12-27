@@ -25,7 +25,8 @@ Startup, health checks and automated backend tests require no provider credentia
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. Logs record operation names, CIKs and error codes. They do not record API keys or the SEC contact header. |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future integrations. Leave them empty for current usage. |
+| `LLM_PROVIDER`, `LLM_API_KEY` | Reserved for the planned OpenAI adapter. The selected model is `gpt-6.2-sol`. Leave both empty until that adapter exists. Startup and tests do not need an LLM key. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future retrieval. Leave them empty for current usage. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 
