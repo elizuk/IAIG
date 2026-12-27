@@ -218,7 +218,7 @@ Build the first analytical workflow using real financial data.
 - [x] Validate structured model outputs against Pydantic schemas and handle invalid responses.
 - [x] Handle model errors and timeouts.
 - [x] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
-- [ ] Test the provider using mocked responses.
+- [x] Test the provider using mocked responses.
 
 ### Phase 4.2 – Fundamental Agent
 

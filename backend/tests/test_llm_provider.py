@@ -8,6 +8,7 @@ from app.services.llm_provider import (
     ChatMessage,
     LLMUnavailable,
     OpenAILLMProvider,
+    PendingLLMProvider,
     UnconfiguredLLMProvider,
     get_llm_provider,
 )
@@ -287,3 +288,119 @@ def test_timeout_trace_records_latency_without_the_api_key(monkeypatch, caplog):
     assert "latency_ms=" in caplog.text
     assert "fixture-key" not in caplog.text
     assert "Confidential prompt." not in caplog.text
+
+
+def test_openai_rate_limit_is_reported(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(429, text="slow down"),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
+    assert error.value.code == "rate_limited"
+
+
+def test_openai_server_error_is_reported(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(500, text="unavailable"),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
+    assert error.value.code == "provider_error"
+
+
+def test_openai_connection_error_is_reported(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(httpx.ConnectError("offline")),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
+    assert error.value.code == "connection_error"
+
+
+def test_openai_invalid_json_is_reported(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(200, text="not-json"),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
+    assert error.value.code == "invalid_response"
+
+
+def test_openai_empty_completion_is_reported(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(
+            200,
+            json={
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "   "}],
+                    }
+                ]
+            },
+        ),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete([ChatMessage(role="user", content="Hi")])
+    assert error.value.code == "invalid_response"
+
+
+def test_openai_reads_top_level_output_text(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(200, json={"output_text": "From the helper field."}),
+    )
+    result = OpenAILLMProvider(api_key="fixture-key").complete(
+        [ChatMessage(role="user", content="Hi")]
+    )
+
+    assert result.content == "From the helper field."
+    assert result.usage is None
+
+
+def test_structured_completion_rejects_invalid_json(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *args, **kwargs: _response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": '{"horizon":'}],
+                    }
+                ],
+            },
+        ),
+    )
+    with pytest.raises(LLMUnavailable) as error:
+        OpenAILLMProvider(api_key="fixture-key").complete_structured(
+            [ChatMessage(role="user", content="Assess AAPL.")],
+            _PlainAssessment,
+        )
+    assert error.value.code == "invalid_structured_output"
+
+
+def test_unknown_named_provider_has_no_adapter(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    get_settings.cache_clear()
+
+    provider = get_llm_provider()
+
+    assert isinstance(provider, PendingLLMProvider)
+    with pytest.raises(NotImplementedError):
+        provider.complete([ChatMessage(role="user", content="Hi")])
+    get_settings.cache_clear()
