@@ -10,7 +10,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 | Document | What it covers |
 | --- | --- |
-| [UC1 scope](docs/uc1.md) | User input, report requirements and acceptance criteria |
+| [UC1 scope](docs/uc1.md) | User problem, GenAI role, report requirements and acceptance criteria |
 | [Architecture](docs/architecture.md) | Acquisition flow, modules, data contracts, errors and limitations |
 | [Provider fixtures](backend/tests/fixtures/README.md) | Sources and expected values for the recorded test case |
 | [Contributor instructions](AGENTS.md) | Repository rules and required checks |
@@ -24,7 +24,9 @@ Startup, health checks and automated backend tests require no provider credentia
 | --- | --- |
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future integrations. Leave them empty for current usage. |
+| `LOG_LEVEL` | Optional. Defaults to `INFO`. Logs record operation names, CIKs, error codes, model settings, latency and token counts. They do not record API keys, the SEC contact header, prompt text or completion text. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Set `LLM_PROVIDER=openai` and an OpenAI API key for live completions. `LLM_MODEL` defaults to `gpt-6.2-sol`. Completions use a 30-second timeout, 4096 max output tokens and medium reasoning effort. Temperature is omitted because GPT-6.2 Sol with reasoning does not accept a custom value. Leave the provider and key empty for startup, health checks and automated tests. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future retrieval. Leave them empty for current usage. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 
@@ -63,7 +65,9 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). Run `python -m pytest tests/test_company_snapshot.py` for acquisition and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
+Direct backend and frontend dependencies are pinned in `backend/requirements.txt`, `backend/requirements-dev.txt` and `frontend/requirements.txt`. Transitive packages are resolved from those pins and are not listed separately.
+
+Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). LLM provider tests mock OpenAI Responses API payloads, including timeouts and invalid structured output. Run `python -m pytest tests/test_company_snapshot.py` for acquisition and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
 
 To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `export DATABASE_PATH=data/investments.db` in Bash or `$env:DATABASE_PATH = "data/investments.db"` in PowerShell. This keeps SQLite under `backend/data/` when the root `.env` contains the Docker path.
 
@@ -71,7 +75,7 @@ To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `expor
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
+Check [API health](http://127.0.0.1:8000/health). The backend and CLI can run locally without Qdrant. For local UI work, install the pinned `frontend/requirements.txt` in a separate environment, set `BACKEND_URL=http://127.0.0.1:8000` in the shell, then run `python -m streamlit run app.py` from `frontend/`.
 
 ### Quality checks
 

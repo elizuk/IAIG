@@ -42,7 +42,7 @@ Portfolio monitoring, screening, automated trading, and order execution are outs
 
 Establish the project scope, analytical methodology, and technology decisions.
 
-- [ ] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
+- [x] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
 - [x] Define UC1 and its acceptance criteria.
 - [x] Limit UC1 to supported common stocks of US-incorporated companies.
 - [x] Select a modular monolith architecture.
@@ -55,7 +55,7 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Define the investment analysis methodology.
 - [x] Define the required financial metrics.
 - [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
-- [ ] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
+- [x] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
 - [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
 
 **Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.
@@ -85,8 +85,8 @@ Prepare a shared and reproducible development environment.
 - [x] Configure shared Ruff checks and GitHub Actions CI for offline backend tests, lint, formatting and Compose validation.
 - [x] Verify a successful [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027).
 - [ ] Confirm CI passes on a pull request without provider credentials.
-- [ ] Verify consistent application logging.
-- [ ] Establish reproducible dependency versions.
+- [x] Verify consistent application logging.
+- [x] Establish reproducible dependency versions.
 - [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
 
 **Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.
@@ -114,7 +114,7 @@ Provide reliable access to real company data without involving an LLM.
 - [x] Prepare provider response fixtures and acquisition tests.
 - [x] Expose the acquisition snapshot through FastAPI.
 - [x] Expose the acquisition snapshot through the JSON CLI.
-- [ ] Implement bounded retries for transient provider errors.
+- [x] Implement bounded retries for transient provider errors.
 
 **Definition of Done:** Given a supported company name or ticker, the system returns a structured acquisition snapshot with dated market data, available financial facts, source references, and data issues.
 
@@ -212,13 +212,13 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.1 – LLM Integration
 
-- [ ] Implement the existing LLM provider interface.
-- [ ] Version prompt templates in the repository and track the prompt revision used by each run.
-- [ ] Configure and explain model parameters, including output limits and temperature where supported.
-- [ ] Validate structured model outputs against Pydantic schemas and handle invalid responses.
-- [ ] Handle model errors and timeouts.
-- [ ] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
-- [ ] Test the provider using mocked responses.
+- [x] Implement the existing LLM provider interface.
+- [x] Version prompt templates in the repository and track the prompt revision used by each run.
+- [x] Configure and explain model parameters, including output limits and temperature where supported.
+- [x] Validate structured model outputs against Pydantic schemas and handle invalid responses.
+- [x] Handle model errors and timeouts.
+- [x] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
+- [x] Test the provider using mocked responses.
 
 ### Phase 4.2 – Fundamental Agent
 

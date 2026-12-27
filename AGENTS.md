@@ -16,3 +16,4 @@
 - From the repository root run `ruff check backend frontend`, `ruff format --check backend frontend` and `docker compose config --quiet`. Keep formatting separate from functional changes.
 - For startup or networking changes, run `docker compose up --build --wait` and check `GET /health`.
 - For lookup changes, check a name and ticker that resolve to the same listing, plus an unknown or ambiguous input. For report changes, check known figures and sources and a case with missing evidence.
+- For logging changes, check that FastAPI and CLI logs share one format, include operation names and error codes, and omit API keys and the SEC contact header.
