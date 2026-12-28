@@ -41,12 +41,6 @@ class StatusResponse(BaseModel):
     dependencies: DependencyStatus
 
 
-class AnalysisRequest(BaseModel):
-    """Text input to the current LangGraph scaffold, typically a ticker."""
-
-    subject: str = Field(min_length=1)
-
-
 # Company lookup and instrument verification
 
 
@@ -299,7 +293,38 @@ class AnalysisContext(CompanySnapshot):
     performance: list[FinancialIndicator] = Field(default_factory=list)
 
 
+class AnalysisRequest(BaseModel):
+    """Company name or ticker, with the shared snapshot when an analysis has one."""
+
+    subject: str = Field(min_length=1)
+    context: AnalysisContext | None = None
+
+
 # Contracts used by the placeholder agent workflow
+
+
+class Claim(BaseModel):
+    """One agent statement, distinguished as a fact, interpretation or scenario."""
+
+    statement: str = Field(min_length=1)
+    kind: Literal["fact", "interpretation", "scenario"]
+    evidence_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("evidence_ids")
+    @classmethod
+    def evidence_ids_match_the_run_format(cls, evidence_ids: list[str]) -> list[str]:
+        for evidence_id in evidence_ids:
+            if not evidence_id or len(evidence_id) != 19 or not evidence_id.startswith("ev_"):
+                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
+            if any(character not in "0123456789abcdef" for character in evidence_id[3:]):
+                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
+        return evidence_ids
+
+    @model_validator(mode="after")
+    def facts_cite_evidence(self) -> "Claim":
+        if self.kind == "fact" and not self.evidence_ids:
+            raise ValueError("A fact requires at least one evidence id.")
+        return self
 
 
 class AgentFinding(BaseModel):
@@ -309,6 +334,7 @@ class AgentFinding(BaseModel):
     subject: str
     summary: str
     status: str = "placeholder"
+    claims: list[Claim] = Field(default_factory=list)
 
 
 class FundamentalFinding(AgentFinding):

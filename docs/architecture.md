@@ -103,7 +103,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
 | [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
-| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
+| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
@@ -124,6 +124,8 @@ Dates serialize as ISO dates and Decimal values as JSON strings. Session, report
 | `Evidence` | Source and URL with optional accession, filing date and locator. SEC facts identify Item 8 and the XBRL tag. |
 | `FinancialFact`, `BalanceSheetFact` | Finite USD amount, metric and evidence. Annual facts carry start, end, fiscal year and `FY`. Balances carry `report_date` and fiscal year when known. |
 | `FinancialIndicator` | Metric, formula, unit (`%`, `USD` or `ratio`), candidate facts with evidence and identifiable dates. Point balances use only `period_end`. Comparisons add comparison dates and list current inputs first. Available results have finite Decimal values. Unavailable results have null values and reasons. |
+| `AnalysisRequest` | Company name or ticker. `context` carries the shared `AnalysisContext` once acquisition has produced one. |
+| `Claim`, `AgentFinding` | A claim is a fact, interpretation or scenario. Facts cite one or more `ev_` evidence ids from the same run. Findings may include claims. Placeholder agents still return an empty list. |
 
 ## Target architecture
 

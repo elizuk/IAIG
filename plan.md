@@ -222,8 +222,8 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.2 – Fundamental Agent
 
-- [ ] Extend the existing AnalysisRequest and agent finding models.
-- [ ] Define structured claims with evidence references.
+- [x] Extend the existing AnalysisRequest and agent finding models.
+- [x] Define structured claims with evidence references.
 - [ ] Implement the Fundamental agent.
 - [ ] Provide access to financial facts and calculated indicators.
 - [ ] Provide access to data quality information.
