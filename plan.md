@@ -236,8 +236,8 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.3 – Baseline
 
-- [ ] Preserve a plain LLM analysis mode.
-- [ ] Preserve the single-agent mode without RAG.
+- [x] Preserve a plain LLM analysis mode.
+- [x] Preserve the single-agent mode without RAG.
 - [ ] Define a shared evaluation output format.
 - [ ] Prepare initial reference evaluation cases.
 
