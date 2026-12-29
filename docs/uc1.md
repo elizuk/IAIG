@@ -80,6 +80,6 @@ Derive the investment horizon from the thesis. Use **medium-term** for at least 
 
 ### Evaluation
 
-Initially focus on non-financial operating companies. Use the same cases and freeze input snapshots and document versions for reproducibility. The four variants in [Phase 10](../plan.md#phase-102--comparative-evaluation) are a plain LLM, a single agent without RAG, a single agent with RAG, and the complete multi-agent workflow with RAG. Compare factual and calculation correctness, source attribution and evidence quality, risk coverage, unsupported claims, report completeness, execution time, and cost.
+Initially focus on non-financial operating companies. Use the same cases and freeze input snapshots and document versions for reproducibility. The four variants in [Phase 10](../plan.md#phase-102--comparative-evaluation) are a plain LLM, a single agent without RAG, a single agent with RAG, and the complete multi-agent workflow with RAG. Compare factual and calculation correctness, source attribution and evidence quality, risk coverage, unsupported claims, report completeness, execution time, and cost. Record each run in the [shared evaluation format](evaluation.md).
 
 Portfolio monitoring, screening, and trading are outside the TEG MVP. See [architecture](architecture.md) for the implementation and current status.

@@ -238,8 +238,8 @@ Build the first analytical workflow using real financial data.
 
 - [x] Preserve a plain LLM analysis mode.
 - [x] Preserve the single-agent mode without RAG.
-- [ ] Define a shared evaluation output format.
-- [ ] Prepare initial reference evaluation cases.
+- [x] Define a shared evaluation output format.
+- [x] Prepare initial reference evaluation cases.
 
 **Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
 

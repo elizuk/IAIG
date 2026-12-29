@@ -12,6 +12,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 | --- | --- |
 | [UC1 scope](docs/uc1.md) | User problem, GenAI role, report requirements and acceptance criteria |
 | [Architecture](docs/architecture.md) | Acquisition flow, modules, data contracts, errors and limitations |
+| [Evaluation](docs/evaluation.md) | Shared result format and the first reference cases |
 | [Provider fixtures](backend/tests/fixtures/README.md) | Sources and expected values for the recorded test case |
 | [Contributor instructions](AGENTS.md) | Repository rules and required checks |
 | [Coding-agent report](AGENTS_REPORT.md) | Historical account of agent use |
