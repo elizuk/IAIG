@@ -254,3 +254,98 @@ def test_unsupported_numerical_claim_is_marked_unverified():
 
     assert finding.claims[0].verification == "unverified"
     assert finding.status == "partial"
+
+
+def test_complete_data_returns_a_complete_verified_finding():
+    context = _context()
+    evidence_id = context.financial_facts[0].evidence.evidence_id
+    provider = _FakeProvider(
+        FundamentalAnalysis(
+            summary="FY2026 revenue and the calculated margin are available.",
+            claims=[
+                Claim(
+                    statement="FY2026 revenue was 100 USD.",
+                    kind="fact",
+                    evidence_ids=[evidence_id],
+                ),
+                Claim(
+                    statement="The supplied net profit margin is 20%.",
+                    kind="fact",
+                    evidence_ids=[evidence_id],
+                ),
+            ],
+        )
+    )
+
+    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+
+    assert finding.status == "complete"
+    assert [claim.verification for claim in finding.claims] == ["verified", "verified"]
+    assert "100" in provider.messages[1].content
+    assert "net_profit_margin" in provider.messages[1].content
+
+
+def test_incomplete_data_keeps_supported_claims_and_marks_partial():
+    context = _context(
+        issues=[
+            DataIssue(
+                component="financials",
+                code="missing_fact",
+                message="Net income is missing.",
+                metric="net_income",
+            )
+        ]
+    )
+    context.performance.append(
+        FinancialIndicator(
+            metric="operating_margin",
+            value=None,
+            unit="%",
+            period_end=date(2026, 9, 26),
+            formula="Operating income * 100 / revenue",
+            inputs=[],
+            status="unavailable",
+            reason="Operating income is missing.",
+        )
+    )
+    evidence_id = context.financial_facts[0].evidence.evidence_id
+    provider = _FakeProvider(
+        FundamentalAnalysis(
+            summary="Revenue is available. Net income and operating margin are missing.",
+            claims=[
+                Claim(
+                    statement="FY2026 revenue was 100 USD.",
+                    kind="fact",
+                    evidence_ids=[evidence_id],
+                ),
+                Claim(
+                    statement="Operating margin cannot be assessed from the supplied data.",
+                    kind="interpretation",
+                ),
+            ],
+        )
+    )
+
+    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+    user_message = provider.messages[1].content
+
+    assert finding.status == "partial"
+    assert finding.claims[0].verification == "verified"
+    assert finding.claims[1].verification == "verified"
+    assert "Net income is missing." in user_message
+    assert "Operating income is missing." in user_message
+    assert "operating_margin" in user_message
+
+
+def test_invalid_structured_agent_result_is_rejected():
+    provider = _FakeProvider(
+        FundamentalAnalysis(summary="unused"),
+        turns=[LLMTurn(content='{"summary":""}')],
+    )
+
+    try:
+        FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=_context()))
+    except LLMUnavailable as error:
+        assert error.code == "invalid_structured_output"
+    else:
+        raise AssertionError("expected invalid structured output")

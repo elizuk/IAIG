@@ -67,3 +67,25 @@ def test_cli_fundamental_requires_a_configured_provider(monkeypatch, capsys):
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"] == "llm_unconfigured"
     get_settings.cache_clear()
+
+
+def test_cli_fundamental_exits_one_for_a_partial_finding(monkeypatch, capsys):
+    snapshot = _context()
+    monkeypatch.setattr(
+        cli,
+        "get_company_snapshot_service",
+        lambda: type("Service", (), {"gather": staticmethod(lambda query: snapshot)})(),
+    )
+    monkeypatch.setattr(
+        cli.FundamentalAgent,
+        "run",
+        lambda self, request: FundamentalFinding(
+            subject=request.subject,
+            summary="Net income is missing.",
+            status="partial",
+        ),
+    )
+
+    assert cli.main(["AAPL", "--fundamental"]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["fundamental"]["status"] == "partial"

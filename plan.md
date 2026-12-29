@@ -229,10 +229,10 @@ Build the first analytical workflow using real financial data.
 - [x] Provide access to data quality information.
 - [x] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
 - [x] Introduce tool-call and execution limits.
-- [ ] Validate structured agent results.
+- [x] Validate structured agent results.
 - [x] Prevent unsupported numerical claims from being presented as verified facts.
 - [x] Run the analysis through the CLI.
-- [ ] Test the agent using complete and incomplete data.
+- [x] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
 

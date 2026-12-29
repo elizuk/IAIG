@@ -67,7 +67,7 @@ python -m pytest
 
 Direct backend and frontend dependencies are pinned in `backend/requirements.txt`, `backend/requirements-dev.txt` and `frontend/requirements.txt`. Transitive packages are resolved from those pins and are not listed separately.
 
-Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). LLM provider tests mock OpenAI Responses API payloads, including timeouts and invalid structured output. Run `python -m pytest tests/test_company_snapshot.py` for acquisition and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
+Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). LLM provider tests mock OpenAI Responses API payloads, including timeouts and invalid structured output. Fundamental agent tests cover complete and incomplete snapshots with mocked completions. Run `python -m pytest tests/test_company_snapshot.py` for acquisition, `python -m pytest tests/test_fundamental_agent.py` for the Fundamental agent and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
 
 To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `export DATABASE_PATH=data/investments.db` in Bash or `$env:DATABASE_PATH = "data/investments.db"` in PowerShell. This keeps SQLite under `backend/data/` when the root `.env` contains the Docker path.
 
