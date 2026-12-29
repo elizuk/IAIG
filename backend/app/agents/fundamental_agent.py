@@ -1,11 +1,13 @@
 """Fundamental agent.
 
 Assess reported facts, calculated indicators and data-quality issues from one
-AnalysisContext. Calculations stay in Python. The model interprets the supplied
-snapshot and must not invent figures.
+AnalysisContext. Calculations stay in Python. The model may request one
+calculated indicator through a validated tool and must not invent figures.
 """
 
 import json
+
+from pydantic import ValidationError
 
 from app.models.schemas import (
     AnalysisRequest,
@@ -13,7 +15,17 @@ from app.models.schemas import (
     FundamentalFinding,
 )
 from app.prompts import load_prompt, render_prompt
-from app.services.llm_provider import ChatMessage, LLMProvider, get_llm_provider
+from app.services.llm_provider import (
+    ChatMessage,
+    LLMProvider,
+    LLMUnavailable,
+    get_llm_provider,
+)
+from app.tools.financial_tools import (
+    FINANCIAL_INDICATOR_TOOL,
+    MAX_TOOL_CALLS,
+    execute_financial_tool,
+)
 
 
 class FundamentalAgent:
@@ -33,20 +45,71 @@ class FundamentalAgent:
         system = load_prompt("uc1_system")
         task = render_prompt("fundamental_analysis", subject=request.subject)
         provider = self._provider or get_llm_provider()
-        analysis = provider.complete_structured(
-            [
-                ChatMessage(role="system", content=system.text),
-                ChatMessage(
-                    role="user",
-                    content=(
-                        f"{task.text}\n\nAnalysisContext:\n"
-                        f"{json.dumps(request.context.model_dump(mode='json'), indent=2)}"
-                    ),
+        prompt_revision = f"{system.revision_id}+{task.revision_id}"
+        input_items: list[dict] = [
+            ChatMessage(role="system", content=system.text).model_dump(),
+            ChatMessage(
+                role="user",
+                content=(
+                    f"{task.text}\n\nAnalysisContext:\n"
+                    f"{json.dumps(request.context.model_dump(mode='json'), indent=2)}"
                 ),
-            ],
-            FundamentalAnalysis,
-            prompt_revision=f"{system.revision_id}+{task.revision_id}",
-        )
+            ).model_dump(),
+        ]
+
+        tool_calls = 0
+        analysis: FundamentalAnalysis | None = None
+        for _ in range(MAX_TOOL_CALLS + 1):
+            turn = provider.complete_turn(
+                input_items,
+                tools=[FINANCIAL_INDICATOR_TOOL],
+                prompt_revision=prompt_revision,
+            )
+            if turn.tool_calls:
+                for call in turn.tool_calls:
+                    tool_calls += 1
+                    if tool_calls > MAX_TOOL_CALLS:
+                        raise LLMUnavailable(
+                            "tool_limit",
+                            "Fundamental analysis exceeded the tool-call limit.",
+                        )
+                    result = execute_financial_tool(request.context, call.name, call.arguments)
+                    input_items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": call.call_id,
+                            "name": call.name,
+                            "arguments": call.arguments,
+                        }
+                    )
+                    input_items.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": call.call_id,
+                            "output": result,
+                        }
+                    )
+                continue
+            if not turn.content:
+                raise LLMUnavailable(
+                    "invalid_structured_output",
+                    "OpenAI returned a completion that does not match the required schema.",
+                )
+            try:
+                analysis = FundamentalAnalysis.model_validate(json.loads(turn.content))
+            except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
+                raise LLMUnavailable(
+                    "invalid_structured_output",
+                    "OpenAI returned a completion that does not match the required schema.",
+                ) from exc
+            break
+
+        if analysis is None:
+            raise LLMUnavailable(
+                "tool_limit",
+                "Fundamental analysis exceeded the tool-call limit.",
+            )
+
         status = "partial" if request.context.issues else "complete"
         return FundamentalFinding(
             subject=request.subject,

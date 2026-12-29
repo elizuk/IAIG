@@ -227,8 +227,8 @@ Build the first analytical workflow using real financial data.
 - [x] Implement the Fundamental agent.
 - [x] Provide access to financial facts and calculated indicators.
 - [x] Provide access to data quality information.
-- [ ] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
-- [ ] Introduce tool-call and execution limits.
+- [x] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
+- [x] Introduce tool-call and execution limits.
 - [ ] Validate structured agent results.
 - [ ] Prevent unsupported numerical claims from being presented as verified facts.
 - [ ] Run the analysis through the CLI.
