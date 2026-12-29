@@ -96,9 +96,10 @@ With the live provider settings configured, run from `backend/`.
 ```bash
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
+python -m app.cli AAPL --fundamental
 ```
 
-In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. The CLI runs independently of the HTTP server. On Windows, set `PYTHONIOENCODING=utf-8` in the CLI process when capturing output that a reader expects in UTF-8.
+In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. The CLI runs independently of the HTTP server. `--fundamental` gathers the same snapshot, then runs the Fundamental agent. That path needs `LLM_PROVIDER=openai` and `LLM_API_KEY`. The default snapshot command still runs without an LLM key. On Windows, set `PYTHONIOENCODING=utf-8` in the CLI process when capturing output that a reader expects in UTF-8.
 
 For HTTP, use the [interactive API docs](http://127.0.0.1:8000/docs) or the lookup and snapshot URLs in the Compose table. Check that the name and ticker resolve to CIK `0000320193` and ticker `AAPL`. In the snapshot, check the instrument, close and session date, fiscal periods, sources and `issues`. Live prices and latest filings vary. The offline integration test covers the same paths, including ambiguous lookup and partial results. See [HTTP status and CLI exit codes](docs/architecture.md#errors-and-partial-results).
 

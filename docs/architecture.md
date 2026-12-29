@@ -2,7 +2,7 @@
 
 ## Current architecture
 
-IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
+IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. `python -m app.cli QUERY --fundamental` gathers one snapshot and runs the Fundamental agent on that context. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
 
 FastAPI and the CLI share one logging format. Startup and provider failures log operation names and error codes. Model-call traces record the model, prompt revision, settings, latency and available token counts. API keys, the SEC contact header, prompt text and completion text are not written to logs. FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint. When `LLM_PROVIDER=openai`, completions call the OpenAI Responses API with `gpt-6.2-sol` by default. Startup still succeeds without an LLM key. Prompt templates live in [`app/prompts`](../backend/app/prompts/) as `{id}.v{n}.md`. Each completion can record the revision used, such as `uc1_system@v1`. Structured completions are validated against a Pydantic schema. Timeouts, refusals, incomplete responses and schema mismatches fail with an error code. LangSmith tracing remains deferred until evaluation; current traces stay in application logs.
 
@@ -44,6 +44,8 @@ flowchart TD
 | Catalog unavailable | `503` | JSON error and exit `1` |
 | One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
 | Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
+| Fundamental analysis complete | Not exposed over HTTP | Snapshot plus fundamental finding and exit `0` |
+| Fundamental analysis incomplete, or the LLM is unavailable | Not exposed over HTTP | JSON error or partial finding and exit `1` |
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
@@ -95,7 +97,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | Module | Responsibility today |
 | --- | --- |
 | [`app/main.py`](../backend/app/main.py), [`app/config.py`](../backend/app/config.py) | FastAPI entry point, SQLite startup/shutdown and environment settings |
-| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors |
+| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors. The CLI can run fundamental analysis on one gathered snapshot. |
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
 | [`app/tools/http.py`](../backend/app/tools/http.py) | Bounded retries for transient SEC and Massive HTTP failures |

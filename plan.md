@@ -231,7 +231,7 @@ Build the first analytical workflow using real financial data.
 - [x] Introduce tool-call and execution limits.
 - [ ] Validate structured agent results.
 - [x] Prevent unsupported numerical claims from being presented as verified facts.
-- [ ] Run the analysis through the CLI.
+- [x] Run the analysis through the CLI.
 - [ ] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
