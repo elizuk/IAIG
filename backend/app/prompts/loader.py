@@ -8,6 +8,7 @@ PROMPT_DIR = Path(__file__).resolve().parent
 ACTIVE_PROMPTS = {
     "uc1_system": 1,
     "plain_analysis": 1,
+    "fundamental_analysis": 1,
 }
 
 

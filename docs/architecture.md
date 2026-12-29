@@ -105,7 +105,7 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
-| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | OpenAI completion adapter with structured-output validation and secret-free call traces, plus placeholders for embeddings, ingestion and retrieval |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
@@ -126,9 +126,10 @@ Dates serialize as ISO dates and Decimal values as JSON strings. Session, report
 | `FinancialIndicator` | Metric, formula, unit (`%`, `USD` or `ratio`), candidate facts with evidence and identifiable dates. Point balances use only `period_end`. Comparisons add comparison dates and list current inputs first. Available results have finite Decimal values. Unavailable results have null values and reasons. |
 | `AnalysisRequest` | Company name or ticker. `context` carries the shared `AnalysisContext` once acquisition has produced one. |
 | `Claim`, `AgentFinding` | A claim is a fact, interpretation or scenario. Facts cite one or more `ev_` evidence ids from the same run. Findings may include claims. Placeholder agents still return an empty list. |
+| `FundamentalAnalysis` | Structured fundamental summary and claims returned by the model and validated before the finding is built. |
 
 ## Target architecture
 
 The [UC1 specification](uc1.md) defines the user problem, the role of GenAI, and the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
 
-Relevant filings are intended to be retrieved and indexed on demand. Completions can already call OpenAI `gpt-6.2-sol` through `LLMProvider`, record a versioned prompt revision and validate structured outputs. Embeddings, ingestion and retrieval remain placeholders. The embedding provider and model remain open. LangGraph agents do not yet load these prompts. Automated tests mock OpenAI responses and do not call a live model.
+Relevant filings are intended to be retrieved and indexed on demand. Completions can already call OpenAI `gpt-6.2-sol` through `LLMProvider`, record a versioned prompt revision and validate structured outputs. Embeddings, ingestion and retrieval remain placeholders. The embedding provider and model remain open. The Fundamental agent loads `uc1_system` and `fundamental_analysis` and sends the supplied facts, indicators and data-quality issues to the model. Without a context it withholds the assessment and does not call the model. Market, Risk, Reviewer and Decision do not yet load prompts. The workflow does not yet pass a snapshot. Automated tests mock OpenAI responses and do not call a live model.

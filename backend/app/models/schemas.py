@@ -337,6 +337,13 @@ class AgentFinding(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
+class FundamentalAnalysis(BaseModel):
+    """Structured model output for one fundamental assessment."""
+
+    summary: str = Field(min_length=1)
+    claims: list[Claim] = Field(default_factory=list)
+
+
 class FundamentalFinding(AgentFinding):
     """Output from the company fundamentals branch."""
 
