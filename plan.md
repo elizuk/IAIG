@@ -230,7 +230,7 @@ Build the first analytical workflow using real financial data.
 - [x] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
 - [x] Introduce tool-call and execution limits.
 - [ ] Validate structured agent results.
-- [ ] Prevent unsupported numerical claims from being presented as verified facts.
+- [x] Prevent unsupported numerical claims from being presented as verified facts.
 - [ ] Run the analysis through the CLI.
 - [ ] Test the agent using complete and incomplete data.
 

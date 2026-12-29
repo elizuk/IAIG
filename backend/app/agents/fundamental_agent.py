@@ -15,6 +15,7 @@ from app.models.schemas import (
     FundamentalFinding,
 )
 from app.prompts import load_prompt, render_prompt
+from app.services.claim_verification import verify_claims
 from app.services.llm_provider import (
     ChatMessage,
     LLMProvider,
@@ -110,10 +111,13 @@ class FundamentalAgent:
                 "Fundamental analysis exceeded the tool-call limit.",
             )
 
+        claims = verify_claims(request.context, analysis.claims)
         status = "partial" if request.context.issues else "complete"
+        if any(claim.verification == "unverified" for claim in claims):
+            status = "partial"
         return FundamentalFinding(
             subject=request.subject,
             summary=analysis.summary,
             status=status,
-            claims=analysis.claims,
+            claims=claims,
         )

@@ -309,6 +309,7 @@ class Claim(BaseModel):
     statement: str = Field(min_length=1)
     kind: Literal["fact", "interpretation", "scenario"]
     evidence_ids: list[str] = Field(default_factory=list)
+    verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
     @field_validator("evidence_ids")
     @classmethod

@@ -155,6 +155,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
 
     assert finding.status == "partial"
     assert finding.claims[0].evidence_ids == [evidence_id]
+    assert finding.claims[0].verification == "verified"
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
@@ -202,6 +203,7 @@ def test_agent_uses_a_validated_indicator_tool_result():
     tool_output = provider.input_items[-1]
 
     assert finding.summary == "The calculated net profit margin is 20%."
+    assert finding.claims[0].verification == "verified"
     assert tool_output["type"] == "function_call_output"
     assert "net_profit_margin" in tool_output["output"]
     assert "20" in tool_output["output"]
@@ -230,3 +232,25 @@ def test_agent_stops_after_the_tool_call_limit():
         assert error.code == "tool_limit"
     else:
         raise AssertionError("expected the tool-call limit")
+
+
+def test_unsupported_numerical_claim_is_marked_unverified():
+    context = _context()
+    evidence_id = context.financial_facts[0].evidence.evidence_id
+    provider = _FakeProvider(
+        FundamentalAnalysis(
+            summary="The model stated an unsupported revenue figure.",
+            claims=[
+                Claim(
+                    statement="FY2026 revenue was 999 USD.",
+                    kind="fact",
+                    evidence_ids=[evidence_id],
+                )
+            ],
+        )
+    )
+
+    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+
+    assert finding.claims[0].verification == "unverified"
+    assert finding.status == "partial"
