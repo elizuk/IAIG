@@ -48,6 +48,21 @@ class LLMResult(BaseModel):
     usage: TokenUsage | None = None
 
 
+class ToolCall(BaseModel):
+    """One function call requested by the model."""
+
+    call_id: str
+    name: str
+    arguments: str
+
+
+class LLMTurn(BaseModel):
+    """One model turn: either tool calls or a text completion."""
+
+    content: str | None = None
+    tool_calls: list[ToolCall] = []
+
+
 class LLMUnavailable(RuntimeError):
     """The configured model provider could not return a completion."""
 
@@ -78,6 +93,16 @@ class LLMProvider(Protocol):
     ) -> T:
         """Return a completion validated against the supplied Pydantic schema."""
 
+    def complete_turn(
+        self,
+        input_items: list[dict],
+        *,
+        tools: list[dict] | None = None,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMTurn:
+        """Return tool calls or text for one Responses API turn."""
+
 
 class UnconfiguredLLMProvider:
     """Stand-in used when ``LLM_PROVIDER`` is empty."""
@@ -101,6 +126,18 @@ class UnconfiguredLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> T:
+        raise RuntimeError(
+            "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
+        )
+
+    def complete_turn(
+        self,
+        input_items: list[dict],
+        *,
+        tools: list[dict] | None = None,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMTurn:
         raise RuntimeError(
             "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
         )
@@ -132,6 +169,19 @@ class PendingLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> T:
+        raise NotImplementedError(
+            f"LLM provider '{self.provider_name}' has no adapter yet. "
+            "Add one for an external API or a local runtime such as Ollama."
+        )
+
+    def complete_turn(
+        self,
+        input_items: list[dict],
+        *,
+        tools: list[dict] | None = None,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMTurn:
         raise NotImplementedError(
             f"LLM provider '{self.provider_name}' has no adapter yet. "
             "Add one for an external API or a local runtime such as Ollama."
@@ -200,6 +250,29 @@ class OpenAILLMProvider:
         _log_completion(resolved_model, prompt_revision, latency_ms, usage)
         return parsed
 
+    def complete_turn(
+        self,
+        input_items: list[dict],
+        *,
+        tools: list[dict] | None = None,
+        model: str | None = None,
+        prompt_revision: str | None = None,
+    ) -> LLMTurn:
+        resolved_model, payload, latency_ms, usage = self._request(
+            [],
+            model=model,
+            prompt_revision=prompt_revision,
+            input_items=input_items,
+            tools=tools,
+        )
+        tool_calls = _tool_calls(payload)
+        if tool_calls:
+            _log_completion(resolved_model, prompt_revision, latency_ms, usage)
+            return LLMTurn(tool_calls=tool_calls)
+        content = _response_text(payload)
+        _log_completion(resolved_model, prompt_revision, latency_ms, usage)
+        return LLMTurn(content=content)
+
     def _request(
         self,
         messages: list[ChatMessage],
@@ -207,6 +280,8 @@ class OpenAILLMProvider:
         model: str | None,
         prompt_revision: str | None,
         text_format: dict | None = None,
+        input_items: list[dict] | None = None,
+        tools: list[dict] | None = None,
     ) -> tuple[str, dict, int, TokenUsage | None]:
         if not self._api_key:
             _llm_unavailable(
@@ -218,13 +293,17 @@ class OpenAILLMProvider:
         resolved_model = (model or self._model).strip() or DEFAULT_OPENAI_MODEL
         body: dict = {
             "model": resolved_model,
-            "input": [message.model_dump() for message in messages],
+            "input": input_items
+            if input_items is not None
+            else [message.model_dump() for message in messages],
             "store": False,
             "max_output_tokens": OPENAI_MAX_OUTPUT_TOKENS,
             "reasoning": {"effort": OPENAI_REASONING_EFFORT},
         }
         if text_format is not None:
             body["text"] = {"format": text_format}
+        if tools:
+            body["tools"] = tools
 
         started = time.perf_counter()
         try:
@@ -461,6 +540,22 @@ def _has_refusal(payload: dict) -> bool:
             if isinstance(part, dict) and part.get("type") == "refusal":
                 return True
     return False
+
+
+def _tool_calls(payload: dict) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    output = payload.get("output")
+    if not isinstance(output, list):
+        return calls
+    for item in output:
+        if not isinstance(item, dict) or item.get("type") != "function_call":
+            continue
+        call_id = item.get("call_id")
+        name = item.get("name")
+        arguments = item.get("arguments")
+        if isinstance(call_id, str) and isinstance(name, str) and isinstance(arguments, str):
+            calls.append(ToolCall(call_id=call_id, name=name, arguments=arguments))
+    return calls
 
 
 def _response_text(payload: object) -> str:

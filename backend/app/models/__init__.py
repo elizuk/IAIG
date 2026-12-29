@@ -3,6 +3,7 @@
 from app.models.schemas import (
     AgentFinding,
     AnalysisRequest,
+    Claim,
     DecisionFinding,
     DependencyStatus,
     FundamentalFinding,
@@ -16,6 +17,7 @@ from app.models.schemas import (
 __all__ = [
     "AgentFinding",
     "AnalysisRequest",
+    "Claim",
     "DecisionFinding",
     "DependencyStatus",
     "FundamentalFinding",

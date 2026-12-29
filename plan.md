@@ -222,24 +222,24 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.2 – Fundamental Agent
 
-- [ ] Extend the existing AnalysisRequest and agent finding models.
-- [ ] Define structured claims with evidence references.
-- [ ] Implement the Fundamental agent.
-- [ ] Provide access to financial facts and calculated indicators.
-- [ ] Provide access to data quality information.
-- [ ] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
-- [ ] Introduce tool-call and execution limits.
-- [ ] Validate structured agent results.
-- [ ] Prevent unsupported numerical claims from being presented as verified facts.
-- [ ] Run the analysis through the CLI.
-- [ ] Test the agent using complete and incomplete data.
+- [x] Extend the existing AnalysisRequest and agent finding models.
+- [x] Define structured claims with evidence references.
+- [x] Implement the Fundamental agent.
+- [x] Provide access to financial facts and calculated indicators.
+- [x] Provide access to data quality information.
+- [x] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
+- [x] Introduce tool-call and execution limits.
+- [x] Validate structured agent results.
+- [x] Prevent unsupported numerical claims from being presented as verified facts.
+- [x] Run the analysis through the CLI.
+- [x] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
 
-- [ ] Preserve a plain LLM analysis mode.
-- [ ] Preserve the single-agent mode without RAG.
-- [ ] Define a shared evaluation output format.
-- [ ] Prepare initial reference evaluation cases.
+- [x] Preserve a plain LLM analysis mode.
+- [x] Preserve the single-agent mode without RAG.
+- [x] Define a shared evaluation output format.
+- [x] Prepare initial reference evaluation cases.
 
 **Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
 

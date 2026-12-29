@@ -16,10 +16,12 @@ def _response(status, **kwargs):
 def test_active_prompts_have_stable_revision_ids():
     system = load_prompt("uc1_system")
     plain = load_prompt("plain_analysis")
+    fundamental = load_prompt("fundamental_analysis")
 
     assert system.revision_id == "uc1_system@v1"
     assert "Do not invent figures" in system.text
     assert plain.revision_id == "plain_analysis@v1"
+    assert fundamental.revision_id == "fundamental_analysis@v2"
 
 
 def test_render_prompt_fills_the_subject():
