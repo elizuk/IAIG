@@ -1,15 +1,9 @@
-"""Fundamental agent.
+"""Interpret a single snapshot with bounded, validated tool calls."""
 
-Assess reported facts, calculated indicators and data-quality issues from one
-AnalysisContext. Calculations stay in Python. The model may request one
-calculated indicator through a validated tool and must not invent figures.
-"""
-
-import json
-
-from pydantic import ValidationError
+import logging
 
 from app.models.schemas import (
+    AnalysisContext,
     AnalysisRequest,
     FundamentalAnalysis,
     FundamentalFinding,
@@ -20,6 +14,7 @@ from app.services.llm_provider import (
     ChatMessage,
     LLMProvider,
     LLMUnavailable,
+    ToolCall,
     get_llm_provider,
 )
 from app.tools.financial_tools import (
@@ -27,6 +22,17 @@ from app.tools.financial_tools import (
     MAX_TOOL_CALLS,
     execute_financial_tool,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def _tool_output(context: AnalysisContext, call: ToolCall) -> dict:
+    return {
+        "type": "function_call_output",
+        "call_id": call.call_id,
+        "output": execute_financial_tool(context, call.name, call.arguments),
+    }
 
 
 class FundamentalAgent:
@@ -47,73 +53,56 @@ class FundamentalAgent:
         task = render_prompt("fundamental_analysis", subject=request.subject)
         provider = self._provider or get_llm_provider()
         prompt_revision = f"{system.revision_id}+{task.revision_id}"
+        # Full indicator inputs and formulas remain available on demand.
+        compact = {"__all__": {"formula", "inputs"}}
+        snapshot = request.context.model_dump_json(
+            exclude={
+                "performance": compact,
+                "financial_health": compact,
+                "cash_flow": compact,
+                "annual_pe": {"formula", "inputs", "price"},
+            }
+        )
         input_items: list[dict] = [
             ChatMessage(role="system", content=system.text).model_dump(),
             ChatMessage(
                 role="user",
-                content=(
-                    f"{task.text}\n\nAnalysisContext:\n"
-                    f"{json.dumps(request.context.model_dump(mode='json'), indent=2)}"
-                ),
+                content=f"{task.text}\n\nAnalysisContext:\n{snapshot}",
             ).model_dump(),
         ]
 
         tool_calls = 0
-        analysis: FundamentalAnalysis | None = None
-        for _ in range(MAX_TOOL_CALLS + 1):
+        while True:
             turn = provider.complete_turn(
                 input_items,
                 tools=[FINANCIAL_INDICATOR_TOOL],
+                schema=FundamentalAnalysis,
                 prompt_revision=prompt_revision,
             )
-            if turn.tool_calls:
-                for call in turn.tool_calls:
-                    tool_calls += 1
-                    if tool_calls > MAX_TOOL_CALLS:
-                        raise LLMUnavailable(
-                            "tool_limit",
-                            "Fundamental analysis exceeded the tool-call limit.",
-                        )
-                    result = execute_financial_tool(request.context, call.name, call.arguments)
-                    input_items.append(
-                        {
-                            "type": "function_call",
-                            "call_id": call.call_id,
-                            "name": call.name,
-                            "arguments": call.arguments,
-                        }
+            if not turn.tool_calls:
+                if not isinstance(turn.parsed, FundamentalAnalysis):
+                    raise LLMUnavailable(
+                        "invalid_structured_output", "Invalid fundamental analysis."
                     )
-                    input_items.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": call.call_id,
-                            "output": result,
-                        }
-                    )
-                continue
-            if not turn.content:
-                raise LLMUnavailable(
-                    "invalid_structured_output",
-                    "OpenAI returned a completion that does not match the required schema.",
+                analysis = turn.parsed
+                break
+            tool_calls += len(turn.tool_calls)
+            if tool_calls > MAX_TOOL_CALLS:
+                logger.warning(
+                    "Fundamental analysis failed code=tool_limit model=%s prompt_revision=%s latency_ms=%s",
+                    turn.model,
+                    prompt_revision,
+                    turn.latency_ms,
                 )
-            try:
-                analysis = FundamentalAnalysis.model_validate(json.loads(turn.content))
-            except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
                 raise LLMUnavailable(
-                    "invalid_structured_output",
-                    "OpenAI returned a completion that does not match the required schema.",
-                ) from exc
-            break
-
-        if analysis is None:
-            raise LLMUnavailable(
-                "tool_limit",
-                "Fundamental analysis exceeded the tool-call limit.",
-            )
+                    "tool_limit", "Fundamental analysis exceeded the tool-call limit."
+                )
+            input_items.extend(turn.output_items)
+            input_items.extend(_tool_output(request.context, call) for call in turn.tool_calls)
 
         claims = verify_claims(request.context, analysis.claims)
         status = "partial" if request.context.issues else "complete"
-        if any(claim.verification == "unverified" for claim in claims):
+        if not claims or any(claim.verification == "unverified" for claim in claims):
             status = "partial"
         return FundamentalFinding(
             subject=request.subject,

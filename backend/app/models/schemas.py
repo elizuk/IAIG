@@ -178,23 +178,26 @@ class BalanceSheetFact(BaseModel):
         return self
 
 
+IndicatorMetric = Literal[
+    "net_profit_margin",
+    "operating_margin",
+    "revenue_growth_yoy",
+    "net_income_change",
+    "operating_income_change",
+    "total_debt",
+    "net_debt",
+    "debt_to_equity",
+    "current_ratio",
+    "annual_pe",
+    "free_cash_flow",
+    "free_cash_flow_margin",
+]
+
+
 class FinancialIndicator(BaseModel):
     """One financial result with the reported facts considered for it."""
 
-    metric: Literal[
-        "net_profit_margin",
-        "operating_margin",
-        "revenue_growth_yoy",
-        "net_income_change",
-        "operating_income_change",
-        "total_debt",
-        "net_debt",
-        "debt_to_equity",
-        "current_ratio",
-        "annual_pe",
-        "free_cash_flow",
-        "free_cash_flow_margin",
-    ]
+    metric: IndicatorMetric
     value: Decimal | None = Field(allow_inf_nan=False)
     unit: Literal["%", "USD", "ratio"] = "%"
     period_start: date | None = None
@@ -292,6 +295,12 @@ class AnalysisContext(CompanySnapshot):
     historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
     performance: list[FinancialIndicator] = Field(default_factory=list)
 
+    def indicators(self) -> list[FinancialIndicator]:
+        results = [*self.performance, *self.financial_health, *self.cash_flow]
+        if self.annual_pe is not None:
+            results.append(self.annual_pe)
+        return results
+
 
 class AnalysisRequest(BaseModel):
     """Company name or ticker, with the shared snapshot when an analysis has one."""
@@ -303,13 +312,12 @@ class AnalysisRequest(BaseModel):
 # Contracts used by the placeholder agent workflow
 
 
-class Claim(BaseModel):
+class ClaimStatement(BaseModel):
     """One agent statement, distinguished as a fact, interpretation or scenario."""
 
     statement: str = Field(min_length=1)
     kind: Literal["fact", "interpretation", "scenario"]
-    evidence_ids: list[str] = Field(default_factory=list)
-    verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
+    evidence_ids: list[str]
 
     @field_validator("evidence_ids")
     @classmethod
@@ -322,10 +330,15 @@ class Claim(BaseModel):
         return evidence_ids
 
     @model_validator(mode="after")
-    def facts_cite_evidence(self) -> "Claim":
+    def facts_cite_evidence(self) -> "ClaimStatement":
         if self.kind == "fact" and not self.evidence_ids:
             raise ValueError("A fact requires at least one evidence id.")
         return self
+
+
+class Claim(ClaimStatement):
+    evidence_ids: list[str] = Field(default_factory=list)
+    verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
 
 class AgentFinding(BaseModel):
@@ -342,7 +355,7 @@ class FundamentalAnalysis(BaseModel):
     """Structured model output for one fundamental assessment."""
 
     summary: str = Field(min_length=1)
-    claims: list[Claim] = Field(default_factory=list)
+    claims: list[ClaimStatement]
 
 
 class FundamentalFinding(AgentFinding):

@@ -1,81 +1,70 @@
-"""Mark numerical claims that are not supported by the analysis context."""
+"""Check citation coverage and literal numbers, without inferring meaning from prose."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from app.models.schemas import AnalysisContext, Claim, Evidence, FinancialIndicator
+from app.models.schemas import AnalysisContext, AnnualPE, Claim, ClaimStatement
 
-_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
-
-
-def verify_claims(context: AnalysisContext, claims: list[Claim]) -> list[Claim]:
-    """Return claims marked verified or unverified against facts and indicators."""
-    supported_numbers = _supported_numbers(context)
-    known_evidence = _known_evidence_ids(context)
-    verified: list[Claim] = []
-    for claim in claims:
-        status = "verified"
-        if any(evidence_id not in known_evidence for evidence_id in claim.evidence_ids):
-            status = "unverified"
-        elif any(number not in supported_numbers for number in _claim_numbers(claim.statement)):
-            status = "unverified"
-        verified.append(claim.model_copy(update={"verification": status}))
-    return verified
+_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+")
+_SCALE = re.compile(r"\d\s*(?:thousand|million|billion|trillion|[kmbt])s?\b", re.I)
 
 
-def _claim_numbers(statement: str) -> list[Decimal]:
-    numbers: list[Decimal] = []
-    for match in _NUMBER.findall(statement):
-        try:
-            value = Decimal(match)
-        except InvalidOperation:
-            continue
-        if value == value.to_integral() and 1900 <= int(value) <= 2100:
-            continue
-        numbers.append(value)
-    return numbers
+def verify_claims(context: AnalysisContext, claims: list[ClaimStatement]) -> list[Claim]:
+    """Each value may have several independent sets of supporting sources."""
+    support: dict[Decimal, list[tuple[str, set[str]]]] = {}
+    known: set[str] = set()
+    facts = list(context.financial_facts)
+    for history in context.historical_facts.values():
+        facts.extend(history)
+    cover = context.instrument_verification
+    if cover and cover.evidence:
+        known.add(cover.evidence.evidence_id)
+    price = context.closing_price
+    if price and price.evidence:
+        known.add(price.evidence.evidence_id)
+        support.setdefault(price.close, []).append((price.currency, {price.evidence.evidence_id}))
 
+    for indicator in context.indicators():
+        facts.extend(indicator.inputs)
+        sources = {item.evidence.evidence_id for item in indicator.inputs}
+        if isinstance(indicator, AnnualPE):
+            if indicator.split_check:
+                known.add(indicator.split_check.evidence.evidence_id)
+            if not indicator.price or not indicator.price.evidence or not sources:
+                continue
+            sources.add(indicator.price.evidence.evidence_id)
+            known.add(indicator.price.evidence.evidence_id)
+        if sources and indicator.status == "available" and indicator.value is not None:
+            support.setdefault(indicator.value, []).append((indicator.unit, sources))
+    for fact in facts:
+        source = fact.evidence.evidence_id
+        known.add(source)
+        support.setdefault(fact.value, []).append((fact.unit, {source}))
 
-def _supported_numbers(context: AnalysisContext) -> set[Decimal]:
-    values: set[Decimal] = set()
-    for fact in context.financial_facts:
-        values.add(fact.value)
-    for facts in context.historical_facts.values():
-        for fact in facts:
-            values.add(fact.value)
-    if context.closing_price is not None:
-        values.add(context.closing_price.close)
-    for indicator in _indicators(context):
-        if indicator.status == "available" and indicator.value is not None:
-            values.add(indicator.value)
-        for item in indicator.inputs:
-            values.add(item.value)
-    return values
+    def check(claim: ClaimStatement) -> str:
+        cited = set(claim.evidence_ids)
+        if not cited or not cited <= known:
+            return "unverified"
+        text = re.sub(r"\bFY\s*\d{4}\b", "", claim.statement, flags=re.I).replace("−", "-")
+        if _SCALE.search(text):
+            return "unverified"
+        matched = set()
+        for token in _NUMBER.finditer(text):
+            number = Decimal(token.group().replace(",", ""))
+            percent = text[token.end() :].lstrip().startswith("%")
+            options = [
+                ids
+                for unit, ids in support.get(number, [])
+                if ids <= cited and (not percent or unit == "%")
+            ]
+            if not options:
+                return "unverified"
+            matched.update(*options)
+        if matched and matched != cited:
+            return "unverified"
+        return "verified" if matched and claim.kind == "fact" else "unchecked"
 
-
-def _indicators(context: AnalysisContext) -> list[FinancialIndicator]:
-    indicators = [*context.performance, *context.financial_health, *context.cash_flow]
-    if context.annual_pe is not None:
-        indicators.append(context.annual_pe)
-    return indicators
-
-
-def _known_evidence_ids(context: AnalysisContext) -> set[str]:
-    evidence: list[Evidence] = []
-    for fact in context.financial_facts:
-        evidence.append(fact.evidence)
-    for facts in context.historical_facts.values():
-        evidence.extend(fact.evidence for fact in facts)
-    if context.closing_price is not None and context.closing_price.evidence is not None:
-        evidence.append(context.closing_price.evidence)
-    if (
-        context.instrument_verification is not None
-        and context.instrument_verification.evidence is not None
-    ):
-        evidence.append(context.instrument_verification.evidence)
-    for indicator in _indicators(context):
-        evidence.extend(item.evidence for item in indicator.inputs)
-    if context.annual_pe is not None and context.annual_pe.price is not None:
-        if context.annual_pe.price.evidence is not None:
-            evidence.append(context.annual_pe.price.evidence)
-    return {item.evidence_id for item in evidence}
+    return [
+        Claim(**claim.model_dump(exclude={"verification"}), verification=check(claim))
+        for claim in claims
+    ]

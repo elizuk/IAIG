@@ -4,14 +4,13 @@ Startup does not require an API key. Completions use the OpenAI Responses API
 when ``LLM_PROVIDER=openai``.
 """
 
-import json
 import logging
 import re
 import time
 from typing import Protocol
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings
 
@@ -51,16 +50,21 @@ class LLMResult(BaseModel):
 class ToolCall(BaseModel):
     """One function call requested by the model."""
 
-    call_id: str
-    name: str
+    call_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
     arguments: str
 
 
 class LLMTurn(BaseModel):
-    """One model turn: either tool calls or a text completion."""
+    """A tool request with replay items, a parsed result, or plain text."""
 
     content: str | None = None
+    parsed: BaseModel | None = None
     tool_calls: list[ToolCall] = []
+    output_items: list[dict] = []
+    model: str | None = None
+    latency_ms: int | None = None
+    usage: TokenUsage | None = None
 
 
 class LLMUnavailable(RuntimeError):
@@ -98,10 +102,11 @@ class LLMProvider(Protocol):
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
-        """Return tool calls or text for one Responses API turn."""
+        """Validate a final response against schema when supplied."""
 
 
 class UnconfiguredLLMProvider:
@@ -135,6 +140,7 @@ class UnconfiguredLLMProvider:
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
@@ -179,6 +185,7 @@ class PendingLLMProvider:
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
@@ -205,20 +212,18 @@ class OpenAILLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMResult:
-        resolved_model, payload, latency_ms, usage = self._request(
-            messages,
+        turn = self.complete_turn(
+            [message.model_dump() for message in messages],
             model=model,
             prompt_revision=prompt_revision,
         )
-        content = _response_text(payload)
-        _log_completion(resolved_model, prompt_revision, latency_ms, usage)
         return LLMResult(
-            content=content,
+            content=turn.content,
             provider="openai",
-            model=resolved_model,
+            model=turn.model,
             prompt_revision=prompt_revision,
-            latency_ms=latency_ms,
-            usage=usage,
+            latency_ms=turn.latency_ms,
+            usage=turn.usage,
         )
 
     def complete_structured[T: BaseModel](
@@ -229,84 +234,42 @@ class OpenAILLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> T:
-        resolved_model, payload, latency_ms, usage = self._request(
-            messages,
+        turn = self.complete_turn(
+            [message.model_dump() for message in messages],
+            schema=schema,
             model=model,
             prompt_revision=prompt_revision,
-            text_format=_json_schema_format(schema),
         )
-        content = _response_text(payload)
-        try:
-            parsed = schema.model_validate(json.loads(content))
-        except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as exc:
-            _llm_unavailable(
-                "invalid_structured_output",
-                "OpenAI returned a completion that does not match the required schema.",
-                exc,
-                model=resolved_model,
-                latency_ms=latency_ms,
-                prompt_revision=prompt_revision,
-            )
-        _log_completion(resolved_model, prompt_revision, latency_ms, usage)
-        return parsed
+        assert isinstance(turn.parsed, schema)
+        return turn.parsed
 
     def complete_turn(
         self,
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
-        resolved_model, payload, latency_ms, usage = self._request(
-            [],
-            model=model,
-            prompt_revision=prompt_revision,
-            input_items=input_items,
-            tools=tools,
-        )
-        tool_calls = _tool_calls(payload)
-        if tool_calls:
-            _log_completion(resolved_model, prompt_revision, latency_ms, usage)
-            return LLMTurn(tool_calls=tool_calls)
-        content = _response_text(payload)
-        _log_completion(resolved_model, prompt_revision, latency_ms, usage)
-        return LLMTurn(content=content)
-
-    def _request(
-        self,
-        messages: list[ChatMessage],
-        *,
-        model: str | None,
-        prompt_revision: str | None,
-        text_format: dict | None = None,
-        input_items: list[dict] | None = None,
-        tools: list[dict] | None = None,
-    ) -> tuple[str, dict, int, TokenUsage | None]:
-        if not self._api_key:
-            _llm_unavailable(
-                "missing_api_key",
-                "OpenAI API key is missing.",
-                prompt_revision=prompt_revision,
-            )
-
         resolved_model = (model or self._model).strip() or DEFAULT_OPENAI_MODEL
         body: dict = {
             "model": resolved_model,
-            "input": input_items
-            if input_items is not None
-            else [message.model_dump() for message in messages],
+            "input": input_items,
             "store": False,
             "max_output_tokens": OPENAI_MAX_OUTPUT_TOKENS,
             "reasoning": {"effort": OPENAI_REASONING_EFFORT},
         }
-        if text_format is not None:
-            body["text"] = {"format": text_format}
+        if schema:
+            body["text"] = {"format": _json_schema_format(schema)}
         if tools:
             body["tools"] = tools
+            body["include"] = ["reasoning.encrypted_content"]
 
         started = time.perf_counter()
         try:
+            if not self._api_key:
+                raise LLMUnavailable("missing_api_key", "OpenAI API key is missing.")
             response = httpx.post(
                 OPENAI_RESPONSES_URL,
                 headers={"Authorization": f"Bearer {self._api_key}"},
@@ -315,79 +278,33 @@ class OpenAILLMProvider:
             )
             response.raise_for_status()
             payload = response.json()
-        except httpx.TimeoutException as exc:
-            _llm_unavailable(
-                "timeout",
-                "OpenAI did not respond in time.",
-                exc,
-                model=resolved_model,
-                latency_ms=_elapsed_ms(started),
-                prompt_revision=prompt_revision,
-            )
+            turn = _parse_turn(payload, schema, bool(tools))
+        except LLMUnavailable as exc:
+            error = exc
+        except httpx.TimeoutException:
+            error = LLMUnavailable("timeout", "OpenAI did not respond in time.")
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            latency_ms = _elapsed_ms(started)
             if status == 401:
-                _llm_unavailable(
-                    "invalid_api_key",
-                    "OpenAI rejected the API key.",
-                    exc,
-                    model=resolved_model,
-                    latency_ms=latency_ms,
-                    prompt_revision=prompt_revision,
-                )
-            if status == 429:
-                _llm_unavailable(
-                    "rate_limited",
-                    "OpenAI rate limit was reached.",
-                    exc,
-                    model=resolved_model,
-                    latency_ms=latency_ms,
-                    prompt_revision=prompt_revision,
-                )
-            _llm_unavailable(
-                "provider_error",
-                "OpenAI could not complete the request.",
-                exc,
-                model=resolved_model,
-                latency_ms=latency_ms,
-                prompt_revision=prompt_revision,
-            )
-        except httpx.HTTPError as exc:
-            _llm_unavailable(
-                "connection_error",
-                "Could not connect to OpenAI.",
-                exc,
-                model=resolved_model,
-                latency_ms=_elapsed_ms(started),
-                prompt_revision=prompt_revision,
-            )
-        except ValueError as exc:
-            _llm_unavailable(
-                "invalid_response",
-                "OpenAI returned invalid completion data.",
-                exc,
-                model=resolved_model,
-                latency_ms=_elapsed_ms(started),
-                prompt_revision=prompt_revision,
-            )
+                error = LLMUnavailable("invalid_api_key", "OpenAI rejected the API key.")
+            elif status == 429:
+                error = LLMUnavailable("rate_limited", "OpenAI rate limit was reached.")
+            else:
+                error = LLMUnavailable("provider_error", "OpenAI could not complete the request.")
+        except httpx.HTTPError:
+            error = LLMUnavailable("connection_error", "Could not connect to OpenAI.")
+        except ValueError:
+            error = LLMUnavailable("invalid_response", "OpenAI returned invalid completion data.")
+        else:
+            turn.model = resolved_model
+            turn.latency_ms = _elapsed_ms(started)
+            turn.usage = _token_usage(payload)
+            _log_completion(resolved_model, prompt_revision, turn.latency_ms, turn.usage)
+            return turn
 
-        latency_ms = _elapsed_ms(started)
-        if not isinstance(payload, dict):
-            _llm_unavailable(
-                "invalid_response",
-                "OpenAI returned invalid completion data.",
-                model=resolved_model,
-                latency_ms=latency_ms,
-                prompt_revision=prompt_revision,
-            )
-        _raise_for_response_status(
-            payload,
-            model=resolved_model,
-            latency_ms=latency_ms,
-            prompt_revision=prompt_revision,
-        )
-        return resolved_model, payload, latency_ms, _token_usage(payload)
+        # Raise outside the handler so transport and validation data stay out of the chain.
+        _log_failure(error.code, resolved_model, _elapsed_ms(started), prompt_revision)
+        raise error
 
 
 def get_llm_provider() -> LLMProvider:
@@ -398,21 +315,6 @@ def get_llm_provider() -> LLMProvider:
     if provider_name.casefold() == "openai":
         return OpenAILLMProvider()
     return PendingLLMProvider(provider_name)
-
-
-def _llm_unavailable(
-    code: str,
-    message: str,
-    exc: BaseException | None = None,
-    *,
-    model: str | None = None,
-    latency_ms: int | None = None,
-    prompt_revision: str | None = None,
-) -> None:
-    _log_failure(code, model, latency_ms, prompt_revision)
-    if exc is None:
-        raise LLMUnavailable(code, message)
-    raise LLMUnavailable(code, message) from exc
 
 
 def _log_failure(
@@ -491,100 +393,54 @@ def _usage_value(usage: TokenUsage | None, field: str) -> int | str:
     return value if value is not None else "none"
 
 
-def _raise_for_response_status(
-    payload: dict,
-    *,
-    model: str,
-    latency_ms: int,
-    prompt_revision: str | None,
-) -> None:
-    if _has_refusal(payload):
-        _llm_unavailable(
-            "refused",
-            "OpenAI refused to complete the request.",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_revision=prompt_revision,
-        )
+def _parse_turn(payload: dict, schema: type[BaseModel] | None, allow_tools: bool) -> LLMTurn:
+    if not isinstance(payload, dict):
+        raise ValueError
+    output = payload.get("output", [])
+    if not isinstance(output, list) or not all(isinstance(item, dict) for item in output):
+        raise ValueError
+    if payload.get("status") == "failed":
+        raise LLMUnavailable("provider_error", "OpenAI could not complete the request.")
+    if any(item.get("status", "completed") != "completed" for item in [payload, *output]):
+        raise LLMUnavailable("incomplete", "OpenAI returned an incomplete completion.")
 
-    status = payload.get("status")
-    if status == "incomplete":
-        _llm_unavailable(
-            "incomplete",
-            "OpenAI returned an incomplete completion.",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_revision=prompt_revision,
-        )
-    if status == "failed":
-        _llm_unavailable(
-            "provider_error",
-            "OpenAI could not complete the request.",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_revision=prompt_revision,
-        )
-
-
-def _has_refusal(payload: dict) -> bool:
-    output = payload.get("output")
-    if not isinstance(output, list):
-        return False
+    parts = []
     for item in output:
-        if not isinstance(item, dict) or item.get("type") != "message":
+        if item.get("type") != "message":
             continue
         content = item.get("content")
         if not isinstance(content, list):
-            continue
+            raise ValueError
         for part in content:
-            if isinstance(part, dict) and part.get("type") == "refusal":
-                return True
-    return False
+            if not isinstance(part, dict):
+                raise ValueError
+            if part.get("type") == "refusal":
+                raise LLMUnavailable("refused", "OpenAI refused to complete the request.")
+            if part.get("type") != "output_text" or not isinstance(part.get("text"), str):
+                raise ValueError
+            parts.append(part["text"])
 
+    calls = [
+        ToolCall.model_validate(item) for item in output if item.get("type") == "function_call"
+    ]
+    if calls:
+        if not allow_tools or len({call.call_id for call in calls}) != len(calls):
+            raise ValueError
+        return LLMTurn(tool_calls=calls, output_items=output)
 
-def _tool_calls(payload: dict) -> list[ToolCall]:
-    calls: list[ToolCall] = []
-    output = payload.get("output")
-    if not isinstance(output, list):
-        return calls
-    for item in output:
-        if not isinstance(item, dict) or item.get("type") != "function_call":
-            continue
-        call_id = item.get("call_id")
-        name = item.get("name")
-        arguments = item.get("arguments")
-        if isinstance(call_id, str) and isinstance(name, str) and isinstance(arguments, str):
-            calls.append(ToolCall(call_id=call_id, name=name, arguments=arguments))
-    return calls
-
-
-def _response_text(payload: object) -> str:
-    if not isinstance(payload, dict):
-        _llm_unavailable("invalid_response", "OpenAI returned invalid completion data.")
-
-    output_text = payload.get("output_text")
-    if isinstance(output_text, str) and output_text.strip():
-        return output_text
-
-    parts: list[str] = []
-    output = payload.get("output")
-    if isinstance(output, list):
-        for item in output:
-            if not isinstance(item, dict) or item.get("type") != "message":
-                continue
-            content = item.get("content")
-            if not isinstance(content, list):
-                continue
-            for part in content:
-                if isinstance(part, dict) and part.get("type") == "output_text":
-                    text = part.get("text")
-                    if isinstance(text, str):
-                        parts.append(text)
-
-    text = "".join(parts).strip()
-    if not text:
-        _llm_unavailable("invalid_response", "OpenAI returned an empty completion.")
-    return text
+    content = "".join(parts).strip() or payload.get("output_text")
+    if not isinstance(content, str) or not content.strip():
+        raise LLMUnavailable("invalid_response", "OpenAI returned an empty completion.")
+    if schema is None:
+        return LLMTurn(content=content)
+    try:
+        return LLMTurn(parsed=schema.model_validate_json(content, extra="forbid"))
+    except ValidationError:
+        pass
+    raise LLMUnavailable(
+        "invalid_structured_output",
+        "OpenAI returned a completion that does not match the required schema.",
+    )
 
 
 def _json_schema_format(schema: type[BaseModel]) -> dict:
