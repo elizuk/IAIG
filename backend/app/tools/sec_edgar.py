@@ -155,6 +155,22 @@ def verify_instrument_type(
     )
 
 
+class FilingDocument(BaseModel):
+    """The selected primary document, kept outside the serialized snapshot."""
+
+    filing: FilingReference
+    html: str = Field(repr=False)
+
+    def verify_instrument(self, ticker: str) -> InstrumentVerification:
+        return verify_instrument_type(
+            self.html,
+            ticker=ticker,
+            filing_url=str(self.filing.url),
+            accession_number=self.filing.accession_number,
+            filed_on=self.filing.filed_on,
+        )
+
+
 class SecEdgarClient:
     """Read public EDGAR data with the configured SEC contact header."""
 
@@ -311,6 +327,9 @@ class SecEdgarClient:
         self, filing: FilingReference, *, ticker: str
     ) -> InstrumentVerification:
         """Download the selected filing and verify the ticker against its cover page."""
+        return self.get_filing_document(filing).verify_instrument(ticker)
+
+    def get_filing_document(self, filing: FilingReference) -> FilingDocument:
         document_url = str(filing.url)
         try:
             response = provider_get(
@@ -323,10 +342,4 @@ class SecEdgarClient:
             )
             raise SecFilingsUnavailable("Could not load the SEC filing document.") from exc
 
-        return verify_instrument_type(
-            response.text,
-            ticker=ticker,
-            filing_url=document_url,
-            accession_number=filing.accession_number,
-            filed_on=filing.filed_on,
-        )
+        return FilingDocument(filing=filing, html=response.text)

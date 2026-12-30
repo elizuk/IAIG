@@ -239,14 +239,14 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 
 ### Phase 5.1 – Document Processing
 
-- [ ] Define document selection rules.
-- [ ] Implement parsing of SEC filing HTML.
-- [ ] Extract relevant sections of the selected 10-K.
-- [ ] Remove irrelevant markup and duplicated content.
-- [ ] Implement document chunking.
-- [ ] Preserve filing sections and source locations.
-- [ ] Define document and chunk metadata.
-- [ ] Test document parsing and chunking.
+- [x] Define [document selection rules and limitations](docs/architecture.md#10-k-document-processing).
+- [x] Implement parsing of SEC filing HTML.
+- [x] Extract Items 1, 1A and 7 of the selected 10-K.
+- [x] Filter hidden markup, contents entries, common page headers and adjacent duplicates.
+- [x] Implement section-aware document chunking.
+- [x] Preserve filing sections and source locations.
+- [x] Define document and chunk metadata.
+- [x] Test document parsing and chunking.
 
 ### Phase 5.2 – Embeddings and Indexing
 

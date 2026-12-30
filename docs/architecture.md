@@ -90,6 +90,14 @@ Reported zero debt components count. Missing components block all three debt mea
 
 Operating leases, separate finance leases and combined debt-and-lease tags are excluded to avoid overlap. Embedded leases cannot be isolated. Custom classifications can still leave debt coverage incomplete. See the [verified filing examples](../backend/tests/fixtures/README.md#balance-sheet-verification).
 
+### 10-K document processing
+
+The backend's `gather_with_document` returns the snapshot and the same latest original 10-K used for eligibility and annual normalization. An unavailable or unconfirmed filing yields no document. HTML stays outside CLI and API responses. The [document pipeline](../backend/app/rag/pipeline.py) runs separately on that in-memory document.
+
+BeautifulSoup keeps visible inline XBRL text and table rows. Heading rules extract Item 1 (Business), 1A (Risk Factors) and 7 (Management’s Discussion and Analysis) up to the next item. Missing or unbounded sections are omitted. No usable section raises an error. Repeated headers and contents entries are filtered heuristically. Unusual headings, CSS visibility and complex table layouts can still cause omissions or noise. Treat passages as untrusted text.
+
+Chunks stay within one section and prefer paragraph and sentence breaks at 301–450 words, with 30 words of overlap. Short tails and hard splits are possible. Each chunk carries the filing reference, normalized passage and zero-based section index and word offset. Evidence cites the primary URL, accession, filing date, item and one-based inclusive word range in the extracted body. Stable IDs depend on issuer, accession, item, offset and text. Indexing and retrieval remain planned.
+
 ### Module responsibility map
 
 | Module | Responsibility today |
@@ -108,7 +116,8 @@ Operating leases, separate finance leases and combined debt-and-lease tags are e
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
-| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | OpenAI completion adapter with structured-output validation and secret-free call traces, plus placeholders for embeddings, ingestion and retrieval |
+| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
+| [`app/rag/`](../backend/app/rag/) | 10-K section extraction and chunking. Embeddings and retrieval remain placeholders. |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
 ### Data contracts
