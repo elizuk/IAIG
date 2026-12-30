@@ -175,7 +175,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v3"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v4"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -255,6 +255,80 @@ def test_agent_stops_after_the_tool_call_limit(batch_size, caplog):
     assert caplog.text.count("Financial tool executed") == (3 if batch_size == 1 else 0)
 
 
+def test_uncited_ninth_fact_preserves_supported_claims(monkeypatch):
+    context = _context()
+    revenue, income = [item.evidence.evidence_id for item in context.financial_facts]
+    claims = [
+        {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": [revenue]},
+        {"kind": "fact", "statement": "Net income was 20 USD.", "evidence_ids": [income]},
+        {"kind": "fact", "statement": "Net margin was 20%.", "evidence_ids": [income, revenue]},
+        *[
+            {
+                "kind": "interpretation",
+                "statement": f"Operating context {label}.",
+                "evidence_ids": [revenue],
+            }
+            for label in "ABCDE"
+        ],
+        {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": []},
+    ]
+    output = json.dumps({"summary": "Unsupported conclusion.", "claims": claims})
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        return httpx.Response(200, json={"output_text": output}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    agent = FundamentalAgent(OpenAILLMProvider(api_key="fixture", model="gpt-6-luna"))
+    finding = agent.run(AnalysisRequest(subject="AAPL", context=context))
+    assert len(calls) == 1
+    assert finding.status == "partial" and "Unsupported conclusion" not in finding.summary
+    assert [claim.verification for claim in finding.claims] == [
+        "verified",
+        "verified",
+        "verified",
+        *(["unchecked"] * 5),
+        "unverified",
+    ]
+    assert finding.claims[8].kind == "fact" and finding.claims[8].evidence_ids == []
+    assert type(finding).model_validate_json(finding.model_dump_json()) == finding
+    schema = calls[0]["text"]["format"]["schema"]
+    citations = schema["$defs"]["ClaimStatement"]["properties"]["evidence_ids"]
+    assert citations["minItems"] == 1
+    assert citations["items"]["pattern"] == "^ev_[0-9a-f]{16}$"
+
+
+@pytest.mark.parametrize("ids", [[], ["ev_" + "f" * 16], ["invented"]])
+def test_no_supported_facts_withholds_summary(ids):
+    context = _context()
+    source = context.financial_facts[0].evidence.evidence_id
+    analysis = FundamentalAnalysis.model_validate(
+        {
+            "summary": "Unsupported conclusion",
+            "claims": [
+                {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": ids},
+                {
+                    "kind": "interpretation",
+                    "statement": "Demand looks resilient.",
+                    "evidence_ids": [source],
+                },
+                {
+                    "kind": "scenario",
+                    "statement": "Demand could decline.",
+                    "evidence_ids": [source],
+                },
+            ],
+        }
+    )
+    finding = FundamentalAgent(_FakeProvider(analysis)).run(
+        AnalysisRequest(subject="AAPL", context=context)
+    )
+    assert finding.status == "partial" and "no factual claim" in finding.summary
+    assert [c.verification for c in finding.claims] == ["unverified", "unchecked", "unchecked"]
+    assert finding.claims[0].evidence_ids == ids
+
+
 def test_unsupported_numerical_claim_is_marked_unverified():
     context = _context()
     evidence_id = context.financial_facts[0].evidence.evidence_id
@@ -303,6 +377,7 @@ def test_complete_data_returns_a_complete_verified_finding():
     finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
 
     assert finding.status == "complete"
+    assert "not independently verified" in finding.summary
     assert [claim.verification for claim in finding.claims] == ["verified", "verified"]
     assert "100" in provider.messages[1].content
     assert "net_profit_margin" in provider.messages[1].content

@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -51,7 +53,7 @@ def test_empty_provider_still_needs_no_api_key(monkeypatch):
 def test_openai_completion_reads_output_text(monkeypatch):
     def fake_post(*args, **kwargs):
         assert kwargs["headers"]["Authorization"] == "Bearer fixture-key"
-        assert kwargs["json"]["model"] == "gpt-6.2-sol"
+        assert kwargs["json"]["model"] == "gpt-6-luna"
         assert kwargs["json"]["store"] is False
         assert kwargs["json"]["max_output_tokens"] == 4096
         assert kwargs["json"]["reasoning"] == {"effort": "medium"}
@@ -60,7 +62,7 @@ def test_openai_completion_reads_output_text(monkeypatch):
         return _response(
             200,
             json={
-                "model": "gpt-6.2-sol",
+                "model": "gpt-6-luna",
                 "usage": {
                     "input_tokens": 12,
                     "output_tokens": 6,
@@ -77,14 +79,14 @@ def test_openai_completion_reads_output_text(monkeypatch):
         )
 
     monkeypatch.setattr(httpx, "post", fake_post)
-    result = OpenAILLMProvider(api_key="fixture-key").complete(
+    result = OpenAILLMProvider(api_key="fixture-key", model="").complete(
         [ChatMessage(role="user", content="Summarize the evidence.")],
         prompt_revision="uc1_system@v1",
     )
 
     assert result.content == "Hold for further review."
     assert result.provider == "openai"
-    assert result.model == "gpt-6.2-sol"
+    assert result.model == "gpt-6-luna"
     assert result.latency_ms is not None
     assert result.usage is not None
     assert result.usage.input_tokens == 12
@@ -302,6 +304,74 @@ def test_openai_rate_limit_is_reported(monkeypatch):
     assert error.value.code == "rate_limited"
 
 
+@pytest.mark.parametrize(
+    "status,code,expected",
+    [
+        (404, "model_not_found", "model_unavailable"),
+        (404, "model_retired", "model_unavailable"),
+        (404, "private-error", "provider_error"),
+        (429, "insufficient_quota", "insufficient_quota"),
+        (429, "rate_limit_exceeded", "rate_limited"),
+    ],
+)
+def test_safe_openai_error_codes(monkeypatch, caplog, status, code, expected):
+    payload = {"error": {"code": code, "message": "private response"}}
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _response(status, json=payload))
+    with pytest.raises(LLMUnavailable) as failure:
+        OpenAILLMProvider(api_key="fixture-key").complete([])
+    assert failure.value.code == expected
+    assert f"code={expected}" in caplog.text
+    assert "private" not in caplog.text + str(failure.value)
+    assert failure.value.__context__ is None
+
+
+def test_structured_failure_preserves_usage_and_only_safe_locations(monkeypatch, caplog):
+    output = {
+        "summary": "private conclusion",
+        "claims": [
+            {
+                "kind": "fact",
+                "statement": "private statement",
+                "evidence_ids": "private input",
+                "private key": "private",
+            }
+        ],
+    }
+    payload = {
+        "output_text": json.dumps(output),
+        "usage": {
+            "input_tokens": 11,
+            "output_tokens": 7,
+            "total_tokens": 18,
+            "output_tokens_details": {"reasoning_tokens": 3},
+        },
+    }
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: _response(200, json=payload))
+    with pytest.raises(LLMUnavailable) as failure:
+        OpenAILLMProvider(api_key="fixture-key", model="gpt-6-luna").complete_structured(
+            [ChatMessage(role="user", content="private prompt")],
+            FundamentalAnalysis,
+            prompt_revision="test@v4",
+        )
+    assert failure.value.code == "invalid_structured_output"
+    assert failure.value.__context__ is None
+    for field in (
+        "schema=FundamentalAnalysis",
+        "claims.0.evidence_ids=list_type",
+        "extra_forbidden",
+        "model=gpt-6-luna",
+        "prompt_revision=test@v4",
+        "latency_ms=",
+        "input_tokens=11",
+        "output_tokens=7",
+        "reasoning_tokens=3",
+        "total_tokens=18",
+    ):
+        assert field in caplog.text
+    for secret in ("private", "fixture-key", "Bearer", "Authorization"):
+        assert secret not in caplog.text + str(failure.value)
+
+
 def test_openai_server_error_is_reported(monkeypatch):
     monkeypatch.setattr(
         httpx,
@@ -414,7 +484,7 @@ def test_unknown_named_provider_has_no_adapter(monkeypatch):
         ({"output_text": '{"summary":"private"}'}, "invalid_structured_output"),
         (
             {
-                "output_text": '{"summary":"private","claims":[{"kind":"fact","statement":"Revenue 100","evidence_ids":[]}]}'
+                "output_text": '{"summary":"private","claims":[{"kind":"fact","statement":"Revenue 100","evidence_ids":null}]}'
             },
             "invalid_structured_output",
         ),

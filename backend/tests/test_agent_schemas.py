@@ -40,6 +40,8 @@ def test_request_can_carry_the_shared_context():
 def test_fact_requires_an_evidence_id():
     with pytest.raises(ValidationError):
         Claim(statement="Revenue increased.", kind="fact")
+    with pytest.raises(ValidationError):
+        Claim(statement="Revenue increased.", kind="fact", evidence_ids=[], verification="verified")
 
 
 def test_claim_rejects_a_malformed_evidence_id():

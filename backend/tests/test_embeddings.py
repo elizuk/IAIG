@@ -119,3 +119,19 @@ def test_safe_failures(monkeypatch, caplog, status, code):
     assert f"Embedding failed code={code}" in caplog.text
     for secret in ("confidential", "fixture-key"):
         assert secret not in caplog.text + str(error.value)
+
+
+@pytest.mark.parametrize(
+    "status,error,code",
+    [
+        (404, {"code": "model_not_found"}, "model_unavailable"),
+        (429, {"type": "insufficient_quota"}, "insufficient_quota"),
+        (429, {"code": "rate_limit_exceeded"}, "rate_limited"),
+    ],
+)
+def test_embedding_error_classification(monkeypatch, status, error, code):
+    response = _response(json.dumps({"error": error}), status)
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: response)
+    with pytest.raises(EmbeddingError) as failure:
+        OpenAIEmbeddingProvider("fixture", "model").embed_texts(["query"])
+    assert failure.value.code == code
