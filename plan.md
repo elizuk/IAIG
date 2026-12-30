@@ -41,7 +41,7 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Define the required financial metrics.
 - [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
 - [x] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
-- [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
+- [x] Justify the [embedding model and provider](docs/architecture.md#10-k-indexing) for SEC retrieval.
 
 **Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.
 
@@ -250,14 +250,15 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 
 ### Phase 5.2 – Embeddings and Indexing
 
-- [ ] Implement the existing embedding provider interface.
-- [ ] Configure the Qdrant collection.
-- [ ] Implement the document ingestion pipeline.
-- [ ] Generate embeddings and store document chunks.
-- [ ] Use deterministic document and chunk identifiers.
-- [ ] Prevent repeated indexing of unchanged documents.
-- [ ] Handle embedding and indexing failures.
-- [ ] Test ingestion and indexing.
+- [x] Implement the existing embedding provider interface.
+- [x] Configure the Qdrant collection.
+- [x] Implement the document ingestion pipeline.
+- [x] Generate embeddings and store document chunks with fixed provider responses.
+- [x] Use deterministic document and chunk identifiers.
+- [x] Prevent repeated indexing of unchanged documents.
+- [x] Handle embedding and indexing failures.
+- [x] Test ingestion and indexing.
+- [ ] Verify live OpenAI embedding generation and storage with an authorized request.
 
 ### Phase 5.3 – Retrieval
 

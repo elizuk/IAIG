@@ -96,7 +96,15 @@ The backend's `gather_with_document` returns the snapshot and the same latest or
 
 BeautifulSoup keeps visible inline XBRL text and table rows. Heading rules extract Item 1 (Business), 1A (Risk Factors) and 7 (Management’s Discussion and Analysis) up to the next item. Missing or unbounded sections are omitted. No usable section raises an error. Repeated headers and contents entries are filtered heuristically. Unusual headings, CSS visibility and complex table layouts can still cause omissions or noise. Treat passages as untrusted text.
 
-Chunks stay within one section and prefer paragraph and sentence breaks at 301–450 words, with 30 words of overlap. Short tails and hard splits are possible. Each chunk carries the filing reference, normalized passage and zero-based section index and word offset. Evidence cites the primary URL, accession, filing date, item and one-based inclusive word range in the extracted body. Stable IDs depend on issuer, accession, item, offset and text. Indexing and retrieval remain planned.
+Chunks stay within one section and prefer paragraph and sentence breaks at 301–450 words, with 30 words of overlap. Short tails and hard splits are possible. Each chunk carries the filing reference, normalized passage and zero-based section index and word offset. Evidence cites the primary URL, accession, filing date, item and one-based inclusive word range in the extracted body. Stable IDs depend on issuer, accession, item, offset and text.
+
+### 10-K indexing
+
+The backend can explicitly pass the selected document to [`ingest_document`](../backend/app/rag/ingestion.py). OpenAI [`text-embedding-3-small`](https://developers.openai.com/api/docs/guides/embeddings) keeps per-token costs low for English SEC filings and reuses existing HTTP and authentication conventions. The MVP needs no local model service. Requests batch up to 32 passages. The shared Qdrant `documents` collection is created on demand with 1536-dimensional cosine vectors. Incompatible collections fail without replacement.
+
+Each filing has a stable UUID and a vectorless point recording its active version and chunk count. The version covers filing metadata, HTML, embedding provider and model, dimensions, chunk settings and processing revision. Bump that revision when extraction or payload semantics change. Matching versions with a confirmed count skip processing and embedding.
+
+Chunk UUIDs include the version and original chunk ID. Publication follows confirmed writes and an exact count. Interrupted replacements leave the prior version available. Retries may repeat embedding costs. Old and partial points remain stored, so future retrieval must filter by document ID and active version. The MVP assumes one writer per filing.
 
 ### Module responsibility map
 
@@ -117,7 +125,7 @@ Chunks stay within one section and prefer paragraph and sentence breaks at 301�
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
-| [`app/rag/`](../backend/app/rag/) | 10-K section extraction and chunking. Embeddings and retrieval remain placeholders. |
+| [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings and optional indexing. Retrieval remains planned. |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
 ### Data contracts

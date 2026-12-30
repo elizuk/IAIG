@@ -27,7 +27,8 @@ Startup, health checks and automated backend tests require no provider credentia
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | For either CLI prototype set `LLM_PROVIDER=openai` and an OpenAI key. The default model is `gpt-6.2-sol`. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future retrieval. Leave them empty for current usage. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | For optional [backend indexing](docs/architecture.md#10-k-indexing), use `openai`, `text-embedding-3-small` and the existing `LLM_API_KEY`. Embedding requests incur charges. CLI and API requests do not trigger indexing. |
+| `QDRANT_URL` | For host indexing against Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 
