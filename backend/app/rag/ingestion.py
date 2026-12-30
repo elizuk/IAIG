@@ -10,14 +10,15 @@ from pydantic import BaseModel
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import ApiException
 
+from app.config import get_settings
 from app.rag.embeddings import DIMENSIONS, EmbeddingError, EmbeddingProvider, get_embedding_provider
 from app.rag.pipeline import DocumentChunk, DocumentPipeline
-from app.rag.retriever import DEFAULT_COLLECTION, QdrantRetriever
-from app.tools.sec_edgar import FilingDocument
+from app.tools.sec_edgar import FilingDocument, FilingReference
 
 logger = logging.getLogger(__name__)
 # Bump when extraction, chunk semantics or stored payloads change.
-PROCESSING_REVISION = 1
+PROCESSING_REVISION = 2
+DEFAULT_COLLECTION = "documents"
 
 
 class IndexingError(RuntimeError):
@@ -25,14 +26,19 @@ class IndexingError(RuntimeError):
 
 
 class IngestionResult(BaseModel):
+    filing: FilingReference
+    embedding_provider: str
+    embedding_model: str
     document_id: str
     version: str
     chunks: int
     reused: bool
 
 
-def _ensure_collection(client: QdrantClient, collection: str) -> None:
+def ensure_collection(client: QdrantClient, collection: str, *, create: bool) -> None:
     if not client.collection_exists(collection):
+        if not create:
+            raise IndexingError("Missing document collection.")
         client.create_collection(
             collection,
             vectors_config=models.VectorParams(size=DIMENSIONS, distance=models.Distance.COSINE),
@@ -50,9 +56,21 @@ def _ensure_collection(client: QdrantClient, collection: str) -> None:
         )
 
 
-def _count(client: QdrantClient, collection: str, version: str) -> int:
-    condition = models.FieldCondition(key="version", match=models.MatchValue(value=version))
-    return client.count(collection, count_filter=models.Filter(must=[condition]), exact=True).count
+def chunk_filter(metadata: dict) -> models.Filter:
+    conditions = [
+        models.FieldCondition(key=key, match=models.MatchValue(value=value))
+        for key, value in metadata.items()
+    ]
+    return models.Filter(must=[models.HasVectorCondition(has_vector=""), *conditions])
+
+
+def published_marker(client: QdrantClient, collection: str, document_id: str) -> dict:
+    existing = client.retrieve(collection, ids=[document_id], with_vectors=False)
+    return (existing[0].payload or {}) if existing else {}
+
+
+def point_id(version: str, chunk_id: str) -> str:
+    return str(uuid5(NAMESPACE_URL, version + chunk_id))
 
 
 def _point(chunk: DocumentChunk, vector: list[float], metadata: dict) -> models.PointStruct:
@@ -68,7 +86,7 @@ def _point(chunk: DocumentChunk, vector: list[float], metadata: dict) -> models.
         "locator": evidence.locator,
     }
     return models.PointStruct(
-        id=str(uuid5(NAMESPACE_URL, metadata["version"] + chunk.chunk_id)),
+        id=point_id(metadata["version"], chunk.chunk_id),
         vector=vector,
         payload=payload,
     )
@@ -80,7 +98,7 @@ def _write(client: QdrantClient, collection: str, points: list[models.PointStruc
         raise IndexingError("Qdrant did not confirm the write.")
 
 
-def _metadata(
+def _identity(
     document: FilingDocument, provider: EmbeddingProvider, pipeline: DocumentPipeline
 ) -> dict:
     filing = document.filing
@@ -99,7 +117,6 @@ def _metadata(
     digest = sha256(repr(settings).encode())
     digest.update(document.html.encode())
     return {
-        **filing.model_dump(mode="json"),
         "document_id": document_id,
         "version": digest.hexdigest(),
         "embedding_provider": provider.provider,
@@ -118,24 +135,27 @@ def ingest_document(
     """Index the selected filing on demand. The caller owns any injected client."""
     provider = provider or get_embedding_provider()
     pipeline = pipeline or DocumentPipeline()
-    metadata = _metadata(document, provider, pipeline)
-    document_id, version = metadata["document_id"], metadata["version"]
+    identity = _identity(document, provider, pipeline)
+    document_id, version = identity["document_id"], identity["version"]
+    metadata = {**document.filing.model_dump(mode="json"), **identity}
+    scope = chunk_filter(metadata)
     try:
         connection = (
-            nullcontext(client) if client is not None else closing(QdrantRetriever().connect())
+            nullcontext(client)
+            if client is not None
+            else closing(QdrantClient(url=get_settings().qdrant_url))
         )
         with connection as db:
-            _ensure_collection(db, collection)
-            existing = db.retrieve(collection, ids=[document_id], with_vectors=False)
-            marker = existing[0].payload if existing else None
+            ensure_collection(db, collection, create=True)
+            marker = published_marker(db, collection, document_id)
             if (
                 marker
                 and marker.get("active_version") == version
                 and marker.get("chunks", 0) > 0
-                and marker["chunks"] == _count(db, collection, version)
+                and marker["chunks"] == db.count(collection, count_filter=scope, exact=True).count
             ):
                 return IngestionResult(
-                    document_id=document_id, version=version, chunks=marker["chunks"], reused=True
+                    **identity, filing=document.filing, chunks=marker["chunks"], reused=True
                 )
 
             try:
@@ -151,7 +171,7 @@ def ingest_document(
             )
             for batch in batched(points, 64):
                 _write(db, collection, list(batch))
-            if _count(db, collection, version) != len(chunks):
+            if db.count(collection, count_filter=scope, exact=True).count != len(chunks):
                 raise IndexingError("Incomplete filing index.")
 
             # One vectorless point per filing publishes the version only after all writes.
@@ -163,7 +183,7 @@ def ingest_document(
             _write(db, collection, [manifest])
             logger.info("Document indexed cik=%s chunks=%d", document.filing.cik, len(chunks))
             return IngestionResult(
-                document_id=document_id, version=version, chunks=len(chunks), reused=False
+                **identity, filing=document.filing, chunks=len(chunks), reused=False
             )
     except EmbeddingError, IndexingError:
         raise

@@ -15,7 +15,7 @@ _TITLES = {
     "1A": r"risk factors",
     "7": r"management['’]?s discussion (?:and|&) analysis(?: of financial condition and results of operations)?",
 }
-_ITEM = re.compile(r"item\s*(\d{1,2}[a-c]?)\b(?!\s+of\b)[.:\s–—-]*(.*)", re.I)
+_ITEM = re.compile(r"item\s*(\d{1,2}[a-c]?)(?:\s*([.:–—-])\s*|\s+|$)(.*)", re.I)
 _HIDDEN = re.compile(r"(?:display\s*:\s*none|visibility\s*:\s*hidden)", re.I)
 _PAGE = re.compile(
     r"table of contents|part [iv]+|page \d+(?: of \d+)?|.{0,80}\|\s*(?:\d{4} )?form 10-k\s*\|\s*\d+",
@@ -80,6 +80,7 @@ def _blocks(html: str) -> list[str]:
         elif (
             tag.name == "a"
             and tag.get("href", "").startswith("#")
+            and tag.parent.get_text(strip=True) == tag.get_text(strip=True)
             and _ITEM.fullmatch(tag.get_text(strip=True))
         ):
             tag.decompose()
@@ -116,32 +117,32 @@ def extract_sections(html: str) -> dict[str, str]:
             line += " " + lines[i]
             i += 1
         match = _ITEM.fullmatch(line)
-        # A sentence beginning with an item reference is still part of the body.
-        if not match or (
-            match[2][:1].islower()
-            and line.endswith((".", "!", "?"))
-            and not re.fullmatch(_TITLES.get(match[1].upper(), ""), match[2][:-1], re.I)
-        ):
-            if current and (not body or body[-1] != line):
-                body.append(line)
-            continue
-        number, title = match.groups()
+        number, separator, title = match.groups() if match else ("", None, "")
         number = number.upper()
         pattern = _TITLES.get(number)
+        # Require a full title for supported items, including split headings.
+        # Other items can close the section without becoming extraction targets.
+        heading = bool(number) and (not title or separator or title[0].isupper())
         if pattern:
+            heading = not title
             for extra in range(min(2, len(lines) - i), -1, -1):
                 candidate = " ".join([title, *lines[i : i + extra]]).strip().rstrip(".:")
                 if re.fullmatch(pattern, candidate, re.I):
                     title = candidate
+                    heading = True
                     i += extra
                     break
+        if not heading:
+            if current and (not body or body[-1] != line):
+                body.append(line)
+            continue
         if number == current:
             continue  # Repeated heading or running page label.
         # A backwards jump usually marks the transition from contents to the body.
         if current and int(number.rstrip("ABC")) >= int(current.rstrip("ABC")):
             if any(not part.isdigit() for part in body):
                 sections[f"Item {current}"] = "\n\n".join(body)
-        current = number if pattern and re.fullmatch(pattern, title.rstrip(".:"), re.I) else None
+        current = number if pattern and title else None
         body = []
 
     # An unbounded tail could include the rest of the filing.
