@@ -125,7 +125,7 @@ def test_version_switch(db, monkeypatch, change):
     elif change in ("model", "provider"):
         setattr(provider, change, "other")
     elif change == "revision":
-        monkeypatch.setattr(ingestion, "PROCESSING_REVISION", 2)
+        monkeypatch.setattr(ingestion, "PROCESSING_REVISION", ingestion.PROCESSING_REVISION + 1)
     else:
         pipeline = (
             DocumentPipeline(overlap=10) if change == "overlap" else DocumentPipeline(max_words=400)

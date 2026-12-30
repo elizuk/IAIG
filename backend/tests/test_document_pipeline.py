@@ -46,12 +46,23 @@ def test_visible_text_and_section_boundaries():
     }
 
 
-def test_item_reference_in_prose_does_not_end_business():
-    html = """<h2>Item 1. Business</h2><p>Overview.</p>
-    <p>Item 1A describes the risks we face.</p><p>We manufacture components.</p>
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "Item 1A describes the risks we face.",
+        "Item 1A, “Risk Factors,” provides more details.",
+        'Item 1A: "Risk Factors" discusses supply disruptions',
+        "Item 1A. Risk Factors are discussed below.",
+        "Item 7 (Management’s Discussion and Analysis) provides context.",
+        "Item 8, “Financial Statements,” includes the balances.",
+    ],
+)
+def test_item_reference_in_prose_does_not_end_business(reference):
+    html = f"""<h2>Item 1. Business</h2><p>Overview.</p>
+    <p>{reference}</p><p>We manufacture components.</p>
     <h2>Item 1A. Risk Factors</h2><p>Supply risk.</p><h2>Item 1B. Comments.</h2>"""
     assert extract_sections(html) == {
-        "Item 1": "Overview.\n\nItem 1A describes the risks we face.\n\nWe manufacture components.",
+        "Item 1": f"Overview.\n\n{reference}\n\nWe manufacture components.",
         "Item 1A": "Supply risk.",
     }
 
@@ -61,6 +72,13 @@ def test_missing_sections_and_alternative_end_marker():
     <p>Management's Discussion &amp; Analysis of Financial Condition and Results of Operations</p>
     <p>Results</p><p>Margins fell.</p><h2>Item 8</h2><p>Statements</p>"""
     assert extract_sections(html) == {"Item 7": "Results\n\nMargins fell."}
+
+
+def test_linked_reference_and_lowercase_closing_heading():
+    html = """<h2>Item 1. Business</h2>
+    <p><a href="#risks">Item 1A</a>, “Risk Factors,” provides more details.</p>
+    <h2>Item 2. properties</h2><p>Excluded.</p>"""
+    assert extract_sections(html) == {"Item 1": "Item 1A, “Risk Factors,” provides more details."}
 
 
 def test_contents_without_page_numbers_and_layout_table():
