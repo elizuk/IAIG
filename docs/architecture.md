@@ -4,7 +4,7 @@
 
 IAIG is a modular monolith. FastAPI and the in-process CLI share acquisition. Streamlit checks only `GET /health`. FastAPI initializes SQLite and the history table. The status route checks SQLite and configuration presence. Compose waits for Qdrant, though acquisition needs neither Qdrant nor an LLM key. See [startup and CLI usage](../README.md#start-with-docker-compose).
 
-FastAPI and CLI logs share a format. Model calls record settings, [prompt revision](../backend/app/prompts/), latency, available token counts on success and error codes on failure. Prompts, outputs, credentials and SEC contact headers stay out of logs. LangSmith is deferred.
+FastAPI and CLI logs share a format. Model calls record settings, [prompt revision](../backend/app/prompts/), latency, available token counts even on validation failure, and safe error codes. Validation diagnostics identify the schema, sanitized field paths and error types. Logs exclude prompts, outputs, credentials and SEC contact headers. LangSmith is deferred.
 
 ### Company acquisition workflow
 
@@ -29,7 +29,7 @@ flowchart TD
 
 ### Technical decisions and trade-offs
 
-- **LLM.** The OpenAI Responses adapter defaults to [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) for tool calling and structured synthesis. Python handles arithmetic so the model can focus on interpreting evidence. Medium reasoning and 4096 output tokens limit generation cost. The HTTP timeout is 30 seconds. Temperature is omitted. Quality, latency and [cost](https://developers.openai.com/api/docs/pricing) on UC1 cases remain to be measured.
+- **LLM.** The OpenAI Responses adapter uses the [configured development model](../README.md) for tool calling and structured synthesis. Python handles arithmetic. Requests use medium reasoning, a 4096-token output limit, a 30-second timeout and no temperature or automatic retries. UC1 quality, latency and [cost](https://developers.openai.com/api/docs/pricing) remain to be measured.
 - **Lookup.** The SEC catalog matches exact ticker, normalized exact name, then whole words. Ambiguous names return candidates for share-class selection. The process cache refreshes on demand after 24 hours, with a 60-second cooldown after failure. Stale matches remain usable after a failed refresh. Misses then report catalog unavailability.
 - **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
 - **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
@@ -112,7 +112,7 @@ Chunk UUIDs include the version and original chunk ID. Publication follows confi
 
 Before embedding, search checks the published version, vector count and provider/model compatibility. Qdrant filters by document ID, version, filing metadata (including CIK, accession, form and dates) and embedding configuration. Search rechecks publication after ranking and verifies chunk IDs and evidence locators and IDs against the stored payload. Missing, stale, incomplete or malformed data raise errors. A successful search can return an empty list.
 
-Results contain untrusted passages and citations in descending cosine similarity. Scores measure vector proximity only. There is no relevance cutoff or factual confidence estimate. Live semantic quality and agent grounding remain unverified.
+Results contain untrusted passages and citations in descending cosine similarity. There is no relevance cutoff. [Human testing](../AGENTS_REPORT.md#human-corrections-and-limits) found topical matches that did not answer the question. Relevance and abstention need further evaluation.
 
 ### Module responsibility map
 
@@ -148,11 +148,13 @@ The CLI passes one context to Fundamental. Without context the agent withholds a
 
 Each turn requests strict `FundamentalAnalysis` output alongside tools. With `store=false`, the agent replays all [response items](https://developers.openai.com/api/docs/guides/reasoning/), including encrypted reasoning, before matching tool outputs by call ID. The adapter rejects refusals, incomplete turns and malformed results. Pydantic validates final JSON. Only Python assigns [claim verification](../backend/app/services/claim_verification.py).
 
-- `verified` means every literal figure in a fact matched cited data and all citations contributed. Indicators require the input citations, including EPS and price for P/E. Facts without citations fail schema validation.
-- `unverified` covers missing or unknown references, unsupported figures and surplus numerical citations. These claims, empty claim lists or context issues make a finding partial.
+- `verified` means every literal figure in a numerical fact matched cited data and all citations contributed. Indicators require the input citations, including EPS and price for P/E.
+- `unverified` covers empty citation lists, malformed or unknown IDs, unsupported figures and surplus numerical citations. The outgoing schema requires at least one well-formed ID per claim. Locally, citation failures affect only that claim. A missing list or invalid structure still rejects the response.
 - `unchecked` covers referenced qualitative facts, interpretations and scenarios that pass reference and applicable number checks. No label establishes semantic correctness.
 
-Checks target exact unscaled decimal figures. They recognize percent signs and skip FY labels. Matching cannot establish metric identity, period, general unit compatibility, relevance of prose citations or support for the summary. Equal values can coincide. Review remains necessary.
+Context issues, any unverified claim or no verified facts make a finding partial. The agent withholds the model summary for either claim problem and explicitly withholds assessment without verified facts. Otherwise it labels the summary as model-generated and unverified.
+
+Checks target exact unscaled decimals, recognize percent signs and skip FY labels. Equal values can coincide. Matching cannot establish metric identity, period, general unit compatibility or relevance of prose citations.
 
 ## Target architecture
 

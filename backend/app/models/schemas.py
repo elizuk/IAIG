@@ -1,5 +1,6 @@
 """Schemas for HTTP responses, company and instrument data, and the agent scaffold."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -312,33 +313,35 @@ class AnalysisRequest(BaseModel):
 # Contracts used by the placeholder agent workflow
 
 
+_EVIDENCE_ID = r"^ev_[0-9a-f]{16}$"
+
+
 class ClaimStatement(BaseModel):
-    """One agent statement, distinguished as a fact, interpretation or scenario."""
+    """Raw model statement. Citation failures are evaluated per claim."""
 
     statement: str = Field(min_length=1)
     kind: Literal["fact", "interpretation", "scenario"]
-    evidence_ids: list[str]
-
-    @field_validator("evidence_ids")
-    @classmethod
-    def evidence_ids_match_the_run_format(cls, evidence_ids: list[str]) -> list[str]:
-        for evidence_id in evidence_ids:
-            if not evidence_id or len(evidence_id) != 19 or not evidence_id.startswith("ev_"):
-                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
-            if any(character not in "0123456789abcdef" for character in evidence_id[3:]):
-                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
-        return evidence_ids
-
-    @model_validator(mode="after")
-    def facts_cite_evidence(self) -> "ClaimStatement":
-        if self.kind == "fact" and not self.evidence_ids:
-            raise ValueError("A fact requires at least one evidence id.")
-        return self
+    # Constrain generation, but accept a list of strings locally for verification.
+    evidence_ids: list[str] = Field(
+        json_schema_extra={"minItems": 1, "items": {"type": "string", "pattern": _EVIDENCE_ID}}
+    )
 
 
 class Claim(ClaimStatement):
     evidence_ids: list[str] = Field(default_factory=list)
     verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
+
+    @model_validator(mode="after")
+    def validate_evidence(self) -> "Claim":
+        if self.verification == "unverified":
+            return self
+        if self.verification == "verified" and self.kind != "fact":
+            raise ValueError("Only factual claims can be verified.")
+        if self.kind == "fact" and not self.evidence_ids:
+            raise ValueError("A fact requires at least one evidence id.")
+        if any(not re.fullmatch(_EVIDENCE_ID, item) for item in self.evidence_ids):
+            raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
+        return self
 
 
 class AgentFinding(BaseModel):

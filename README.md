@@ -26,7 +26,7 @@ Startup, health checks and automated backend tests require no provider credentia
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | For either CLI prototype set `LLM_PROVIDER=openai` and an OpenAI key. The default model is `gpt-6.2-sol`. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | For either CLI prototype set `LLM_PROVIDER=openai` and an OpenAI key. The low-cost development default is `gpt-6-luna`. Monitor the USD 10 budget across model and embedding calls manually. |
 | `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | For backend indexing and retrieval, use `openai`, `text-embedding-3-small` and the existing `LLM_API_KEY`. Passage and query embeddings incur charges. CLI and API requests trigger neither. |
 | `QDRANT_URL` | For host access to Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
