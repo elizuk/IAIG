@@ -2,28 +2,13 @@
 
 ## Project scope
 
-Implement UC1: an AI-assisted investment analysis of a single US-incorporated company listed on a US exchange.
-
-The user provides a company name or ticker. The system gathers financial and market data, retrieves relevant company documents, performs a multi-agent analysis, and produces an investment report with verifiable evidence.
-
-### Core principles
-
-- Use one consistent data snapshot per analysis.
-- Perform financial calculations deterministically in Python.
-- Use LLMs for interpretation, reasoning, and synthesis.
-- Support material claims with verifiable evidence.
-- Distinguish facts, interpretations, and scenarios.
-- Preserve partial results when data or providers are unavailable.
-- Distinguish investment risk from assessment uncertainty.
-- Treat external documents as untrusted data.
-- Keep the architecture simple and extensible.
-- Implement and verify one logical increment at a time.
-
-Portfolio monitoring, screening, automated trading, and order execution are outside the TEG MVP.
+Deliver [UC1](docs/uc1.md) using the [shared architecture](docs/architecture.md). Checked items represent implemented or documented work at the stated scope. Live verification is tracked separately.
 
 ### TEG assessment
 
 **Final presentation on January 23, 2027 · 100 points**
+
+Team review needed against the official brief. The table totals 100. Confirm the date, weights and separate pitch and demo timings. No course rubric is tracked here.
 
 | Criterion | Points | Where to demonstrate it |
 | --- | ---: | --- |
@@ -86,7 +71,7 @@ Prepare a shared and reproducible development environment.
 - [x] Verify a successful [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027).
 - [ ] Confirm CI passes on a pull request without provider credentials.
 - [x] Verify consistent application logging.
-- [x] Establish reproducible dependency versions.
+- [x] Pin direct backend and frontend dependencies. Transitive versions remain unlocked.
 - [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
 
 **Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.
@@ -217,7 +202,8 @@ Build the first analytical workflow using real financial data.
 - [x] Configure and explain model parameters, including output limits and temperature where supported.
 - [x] Validate structured model outputs against Pydantic schemas and handle invalid responses.
 - [x] Handle model errors and timeouts.
-- [x] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
+- [x] Log model settings, prompt revisions, latency, available token usage and financial tool events without secrets.
+- [ ] Trace full agent and retrieval steps as introduced, preferably with LangSmith.
 - [x] Test the provider using mocked responses.
 
 ### Phase 4.2 – Fundamental Agent
@@ -227,18 +213,20 @@ Build the first analytical workflow using real financial data.
 - [x] Implement the Fundamental agent.
 - [x] Provide access to financial facts and calculated indicators.
 - [x] Provide access to data quality information.
-- [x] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
+- [x] Verify tool selection and result handling with mocked Responses API turns.
+- [ ] Demonstrate a live LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
 - [x] Introduce tool-call and execution limits.
 - [x] Validate structured agent results.
-- [x] Prevent unsupported numerical claims from being presented as verified facts.
-- [x] Run the analysis through the CLI.
+- [x] Check literal numerical claims against cited inputs within the [prototype limits](docs/architecture.md#fundamental-prototype).
+- [x] Expose the analysis through the CLI and test with fixed responses.
+- [ ] Verify a complete live Fundamental CLI run with real provider data.
 - [x] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
 
 - [x] Preserve a plain LLM analysis mode.
 - [x] Preserve the single-agent mode without RAG.
-- [x] Define a shared evaluation output format.
+- [x] Define a [proposed evaluation record](docs/evaluation.md#shared-output-format).
 - [x] Prepare initial reference evaluation cases.
 
 **Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
@@ -353,6 +341,8 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 Enable agent collaboration and produce the final investment report.
 
 ### Phase 7.1 – Deterministic Evidence Validation
+
+Extend the Fundamental prototype checks to the shared workflow and final report.
 
 - [ ] Validate evidence identifiers.
 - [ ] Validate referenced company identities.

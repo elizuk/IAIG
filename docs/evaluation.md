@@ -1,10 +1,10 @@
 # Evaluation
 
-This note defines the shared result format and the first reference cases. It does not freeze the Phase 10 dataset or record comparative scores.
+The dataset is preliminary. No comparative scores or exporter are available. The CLI returns plain text inside a JSON result with subject, mode and prompt revision (`--plain`), or `context` and `fundamental` (`--fundamental`). Failures may instead return an error. Neither emits the proposed record below.
 
 ## Shared output format
 
-Every evaluated run, in any of the four UC1 variants, is stored as one JSON object:
+Plan one record per case and variant. Use null for fields the variant did not assess. Preserve explicit abstentions separately. Map the two current CLI modes to `plain` and `single_agent`. Both RAG variants are planned.
 
 | Field | Meaning |
 | --- | --- |
@@ -19,47 +19,17 @@ Every evaluated run, in any of the four UC1 variants, is stored as one JSON obje
 | `horizon` | `medium-term`, `long-term`, `extended long-term` or `undetermined` |
 | `risk` | `LOW`, `MODERATE`, `HIGH` or `UNKNOWN` |
 | `attractiveness` | `FAVORABLE`, `WATCHLIST`, `UNFAVORABLE` or `INSUFFICIENT_DATA` |
+| `confidence` | `LOW`, `MODERATE` or `HIGH` for evidence quality, separate from investment risk |
 | `claims` | Statements with `kind`, `evidence_ids` and `verification` |
-| `unsupported_claims` | Claims marked `unverified` or otherwise lacking evidence |
+| `unsupported_claims` | Claims flagged for missing support after checking citations and meaning |
 | `sources` | Evidence ids, filing references or URLs cited by the run |
 | `limitations` | Missing data, withheld conclusions and known method limits |
 
-Current CLI modes map onto this format as follows. `--plain` fills `mode=plain` and leaves snapshot fields empty. `--fundamental` fills `mode=single_agent` from the fundamental finding and its claims. RAG and multi-agent modes are not implemented yet. A later exporter can populate the same fields without changing the comparison criteria in [UC1](uc1.md#evaluation).
+## Comparison method
 
-Example:
-
-```json
-{
-  "case_id": "aapl-fy2024-fixture",
-  "mode": "single_agent",
-  "subject": "AAPL",
-  "status": "complete",
-  "model": "gpt-6.2-sol",
-  "prompt_revision": "uc1_system@v1+fundamental_analysis@v2",
-  "latency_ms": null,
-  "usage": null,
-  "horizon": "undetermined",
-  "risk": "UNKNOWN",
-  "attractiveness": "INSUFFICIENT_DATA",
-  "claims": [
-    {
-      "statement": "FY2024 revenue was 391035000000 USD.",
-      "kind": "fact",
-      "evidence_ids": ["ev_example"],
-      "verification": "verified"
-    }
-  ],
-  "unsupported_claims": [],
-  "sources": ["0000320193-24-000123"],
-  "limitations": ["Single-agent mode does not retrieve filing narrative."]
-}
-```
-
-The example evidence id is illustrative. Real ids come from the run.
+Freeze snapshots and document versions per case. Keep the plain baseline query-only. Compare each answer against the same references using the [UC1 criteria](uc1.md#evaluation). Check figures and formulas separately from citation relevance. Review unsupported claims, material risks and missing report sections manually. Record end-to-end time, sum usage across calls and estimate cost using dated model rates. Missing measurements stay null.
 
 ## First reference cases
-
-These cases reuse inputs and figures already checked in the repository. They are the starting set, not the full evaluation sample.
 
 | Case id | Input | What it checks | Reference |
 | --- | --- | --- | --- |
