@@ -116,7 +116,12 @@ def extract_sections(html: str) -> dict[str, str]:
             line += " " + lines[i]
             i += 1
         match = _ITEM.fullmatch(line)
-        if not match:
+        # A sentence beginning with an item reference is still part of the body.
+        if not match or (
+            match[2][:1].islower()
+            and line.endswith((".", "!", "?"))
+            and not re.fullmatch(_TITLES.get(match[1].upper(), ""), match[2][:-1], re.I)
+        ):
             if current and (not body or body[-1] != line):
                 body.append(line)
             continue

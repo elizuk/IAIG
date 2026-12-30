@@ -1,9 +1,4 @@
-"""Qdrant retrieval.
-
-The client uses the Qdrant URL from configuration, which is
-``http://qdrant:6333`` inside Compose. Connecting and searching are left
-for a later change; constructing this object does not open a connection.
-"""
+"""Lazy Qdrant connection for indexing. Search remains unimplemented."""
 
 from pydantic import BaseModel, Field
 from qdrant_client import QdrantClient
@@ -27,7 +22,7 @@ class QdrantRetriever:
         self.collection = collection
 
     def connect(self) -> QdrantClient:
-        """Open a client. Callers should use this only when retrieval is implemented."""
+        """Open a client only when requested by the caller."""
         return QdrantClient(url=self.url)
 
     def search(self, query_vector: list[float], limit: int = 5) -> list[RetrievedChunk]:
