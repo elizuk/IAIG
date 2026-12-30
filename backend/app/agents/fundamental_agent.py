@@ -101,12 +101,22 @@ class FundamentalAgent:
             input_items.extend(_tool_output(request.context, call) for call in turn.tool_calls)
 
         claims = verify_claims(request.context, analysis.claims)
-        status = "partial" if request.context.issues else "complete"
-        if not claims or any(claim.verification == "unverified" for claim in claims):
-            status = "partial"
+        supported = any(claim.verification == "verified" for claim in claims)
+        unsupported = any(claim.verification == "unverified" for claim in claims)
+        if not supported:
+            summary = (
+                "Assessment withheld because no factual claim passed the numerical evidence checks."
+            )
+        elif unsupported:
+            summary = (
+                "Model summary withheld because some claims lack support. Review individual claims."
+            )
+        else:
+            summary = f"Model summary (not independently verified)\n{analysis.summary}"
+        partial = request.context.issues or unsupported or not supported
         return FundamentalFinding(
             subject=request.subject,
-            summary=analysis.summary,
-            status=status,
+            summary=summary,
+            status="partial" if partial else "complete",
             claims=claims,
         )

@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, Field, FiniteFloat
 
 from app.config import get_settings
+from app.tools.http import openai_error_code
 
 logger = logging.getLogger(__name__)
 DIMENSIONS = 1536
@@ -81,9 +82,7 @@ class OpenAIEmbeddingProvider:
         except httpx.TimeoutException:
             code = "timeout"
         except httpx.HTTPStatusError as exc:
-            code = {401: "invalid_api_key", 429: "rate_limited"}.get(
-                exc.response.status_code, "provider_error"
-            )
+            code = openai_error_code(exc.response)
         except httpx.HTTPError:
             code = "connection_error"
         except ValueError:

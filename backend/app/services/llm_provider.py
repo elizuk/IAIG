@@ -12,12 +12,12 @@ from typing import Protocol
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from app.config import get_settings
+from app.config import DEFAULT_OPENAI_MODEL, get_settings
+from app.tools.http import openai_error_code
 
 logger = logging.getLogger(__name__)
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-DEFAULT_OPENAI_MODEL = "gpt-6.2-sol"
 OPENAI_TIMEOUT_SECONDS = 30.0
 OPENAI_MAX_OUTPUT_TOKENS = 4096
 OPENAI_REASONING_EFFORT = "medium"
@@ -266,6 +266,7 @@ class OpenAILLMProvider:
             body["tools"] = tools
             body["include"] = ["reasoning.encrypted_content"]
 
+        usage = None
         started = time.perf_counter()
         try:
             if not self._api_key:
@@ -278,19 +279,24 @@ class OpenAILLMProvider:
             )
             response.raise_for_status()
             payload = response.json()
+            if isinstance(payload, dict):
+                usage = _token_usage(payload)
             turn = _parse_turn(payload, schema, bool(tools))
         except LLMUnavailable as exc:
             error = exc
         except httpx.TimeoutException:
             error = LLMUnavailable("timeout", "OpenAI did not respond in time.")
         except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if status == 401:
-                error = LLMUnavailable("invalid_api_key", "OpenAI rejected the API key.")
-            elif status == 429:
-                error = LLMUnavailable("rate_limited", "OpenAI rate limit was reached.")
-            else:
-                error = LLMUnavailable("provider_error", "OpenAI could not complete the request.")
+            code = openai_error_code(exc.response)
+            messages = {
+                "invalid_api_key": "OpenAI rejected the API key.",
+                "model_unavailable": "The configured OpenAI model is unavailable. Check LLM_MODEL and access.",
+                "insufficient_quota": "OpenAI API quota is exhausted. Check the project budget.",
+                "rate_limited": "OpenAI rate limit was reached.",
+            }
+            error = LLMUnavailable(
+                code, messages.get(code, "OpenAI could not complete the request.")
+            )
         except httpx.HTTPError:
             error = LLMUnavailable("connection_error", "Could not connect to OpenAI.")
         except ValueError:
@@ -298,12 +304,12 @@ class OpenAILLMProvider:
         else:
             turn.model = resolved_model
             turn.latency_ms = _elapsed_ms(started)
-            turn.usage = _token_usage(payload)
+            turn.usage = usage
             _log_completion(resolved_model, prompt_revision, turn.latency_ms, turn.usage)
             return turn
 
         # Raise outside the handler so transport and validation data stay out of the chain.
-        _log_failure(error.code, resolved_model, _elapsed_ms(started), prompt_revision)
+        _log_completion(resolved_model, prompt_revision, _elapsed_ms(started), usage, error.code)
         raise error
 
 
@@ -317,35 +323,19 @@ def get_llm_provider() -> LLMProvider:
     return PendingLLMProvider(provider_name)
 
 
-def _log_failure(
-    code: str,
-    model: str | None,
-    latency_ms: int | None,
-    prompt_revision: str | None = None,
-) -> None:
-    logger.warning(
-        "OpenAI request failed code=%s model=%s prompt_revision=%s latency_ms=%s "
-        "max_output_tokens=%s reasoning_effort=%s timeout_s=%s store=false",
-        code,
-        model or "none",
-        prompt_revision or "none",
-        latency_ms if latency_ms is not None else "none",
-        OPENAI_MAX_OUTPUT_TOKENS,
-        OPENAI_REASONING_EFFORT,
-        OPENAI_TIMEOUT_SECONDS,
-    )
-
-
 def _log_completion(
     model: str,
     prompt_revision: str | None,
     latency_ms: int,
     usage: TokenUsage | None,
+    code: str | None = None,
 ) -> None:
-    logger.info(
-        "OpenAI completion finished model=%s prompt_revision=%s latency_ms=%s "
+    logger.log(
+        logging.WARNING if code else logging.INFO,
+        "OpenAI %s model=%s prompt_revision=%s latency_ms=%s "
         "input_tokens=%s output_tokens=%s reasoning_tokens=%s total_tokens=%s "
         "max_output_tokens=%s reasoning_effort=%s timeout_s=%s store=false",
+        f"request failed code={code}" if code else "completion finished",
         model,
         prompt_revision or "none",
         latency_ms,
@@ -435,8 +425,23 @@ def _parse_turn(payload: dict, schema: type[BaseModel] | None, allow_tools: bool
         return LLMTurn(content=content)
     try:
         return LLMTurn(parsed=schema.model_validate_json(content, extra="forbid"))
-    except ValidationError:
-        pass
+    except ValidationError as exc:
+        # Extra field names and mapping keys can themselves contain model output.
+        spec = schema.model_json_schema()
+        fields = {
+            name
+            for node in [spec, *spec.get("$defs", {}).values()]
+            for name in node.get("properties", {})
+        }
+        details = []
+        for issue in exc.errors(include_input=False, include_context=False, include_url=False)[:5]:
+            path = ".".join(
+                str(key) if isinstance(key, int) or key in fields else "?" for key in issue["loc"]
+            )
+            details.append(f"{path or 'root'}={issue['type']}")
+        logger.warning(
+            "OpenAI validation failed schema=%s errors=%s", schema.__name__, ",".join(details)
+        )
     raise LLMUnavailable(
         "invalid_structured_output",
         "OpenAI returned a completion that does not match the required schema.",
