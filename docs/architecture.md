@@ -104,7 +104,15 @@ The backend can explicitly pass the selected document to [`ingest_document`](../
 
 Each filing has a stable UUID and a vectorless point recording its active version and chunk count. The version covers filing metadata, HTML, embedding provider and model, dimensions, chunk settings and processing revision. Bump that revision when extraction or payload semantics change. Matching versions with a confirmed count skip processing and embedding.
 
-Chunk UUIDs include the version and original chunk ID. Publication follows confirmed writes and an exact count. Interrupted replacements leave the prior version available. Retries may repeat embedding costs. Old and partial points remain stored, so future retrieval must filter by document ID and active version. The MVP assumes one writer per filing.
+Chunk UUIDs include the version and original chunk ID. Publication follows confirmed writes and an exact count. Interrupted replacements leave the prior version available. Retries may repeat embedding costs. Old and partial points remain stored. The MVP assumes one writer per filing.
+
+### 10-K retrieval
+
+[`QdrantRetriever.search(query, document, limit=5)`](../backend/app/rag/retriever.py) takes a nonblank query, the trusted `IngestionResult` and a limit of 1–10. Pass the result of explicit ingestion after processing changes. Revision 2 fixes inline item references. Search never downloads or reindexes filings.
+
+Before embedding, search checks the published version, vector count and provider/model compatibility. Qdrant filters by document ID, version, filing metadata (including CIK, accession, form and dates) and embedding configuration. Search rechecks publication after ranking and verifies chunk IDs and evidence locators and IDs against the stored payload. Missing, stale, incomplete or malformed data raise errors. A successful search can return an empty list.
+
+Results contain untrusted passages and citations in descending cosine similarity. Scores measure vector proximity only. There is no relevance cutoff or factual confidence estimate. Live semantic quality and agent grounding remain unverified.
 
 ### Module responsibility map
 
@@ -125,7 +133,7 @@ Chunk UUIDs include the version and original chunk ID. Publication follows confi
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
-| [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings and optional indexing. Retrieval remains planned. |
+| [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings, versioned indexing and filing-scoped dense retrieval |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
 ### Data contracts

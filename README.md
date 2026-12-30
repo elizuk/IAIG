@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**CLI prototypes.** Plain LLM and single-agent Fundamental modes are tested offline. Document retrieval, multi-agent reports and saved history are planned. See the [current and target architecture](docs/architecture.md).
+**CLI prototypes.** Plain LLM and single-agent Fundamental modes are tested offline. [Filing retrieval](docs/architecture.md#10-k-retrieval) is available separately in backend Python. Agent integration, multi-agent reports and saved history are planned.
 
 ## Documentation
 
@@ -27,8 +27,8 @@ Startup, health checks and automated backend tests require no provider credentia
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | For either CLI prototype set `LLM_PROVIDER=openai` and an OpenAI key. The default model is `gpt-6.2-sol`. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | For optional [backend indexing](docs/architecture.md#10-k-indexing), use `openai`, `text-embedding-3-small` and the existing `LLM_API_KEY`. Embedding requests incur charges. CLI and API requests do not trigger indexing. |
-| `QDRANT_URL` | For host indexing against Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | For backend indexing and retrieval, use `openai`, `text-embedding-3-small` and the existing `LLM_API_KEY`. Passage and query embeddings incur charges. CLI and API requests trigger neither. |
+| `QDRANT_URL` | For host access to Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 

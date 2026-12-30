@@ -262,15 +262,15 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 
 ### Phase 5.3 – Retrieval
 
-- [ ] Implement vector search.
-- [ ] Filter retrieval by CIK, filing date, and document type.
-- [ ] Prevent retrieval from unrelated companies.
-- [ ] Return relevant fragments with source metadata.
-- [ ] Link retrieved fragments to Evidence.
+- [x] Implement [dense vector search](docs/architecture.md#10-k-retrieval) over a published 10-K.
+- [x] Filter retrieval by CIK, filing date, and document type.
+- [x] Prevent retrieval from unrelated companies, filings and inactive versions.
+- [x] Return similarity-ranked fragments with source metadata.
+- [x] Link retrieved fragments to Evidence and test attribution with fixed vectors.
 - [ ] Implement the `search_company_documents` agent tool.
 - [ ] Have the LLM invoke retrieval and ground its answer in cited filing passages.
 - [ ] Expand retrieval to relevant 10-Q filings.
-- [ ] Test retrieval quality and source attribution.
+- [ ] Evaluate semantic relevance and source attribution on real filing queries.
 - [ ] Test resistance to document-based prompt injection.
 
 **Definition of Done:** The Fundamental agent independently retrieves relevant passages from company filings, uses them to support its analysis, and cites verifiable document sources.
