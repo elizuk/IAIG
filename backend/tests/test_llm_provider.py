@@ -1,6 +1,7 @@
 import httpx
 import pytest
 
+from app.models.schemas import FundamentalAnalysis
 from app.config import get_settings
 from pydantic import BaseModel
 
@@ -404,3 +405,53 @@ def test_unknown_named_provider_has_no_adapter(monkeypatch):
     with pytest.raises(NotImplementedError):
         provider.complete([ChatMessage(role="user", content="Hi")])
     get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        ({"output_text": "private"}, "invalid_structured_output"),
+        ({"output_text": '{"summary":"private"}'}, "invalid_structured_output"),
+        (
+            {
+                "output_text": '{"summary":"private","claims":[{"kind":"fact","statement":"Revenue 100","evidence_ids":[]}]}'
+            },
+            "invalid_structured_output",
+        ),
+        ({"output": [{"type": "function_call", "arguments": "private"}]}, "invalid_response"),
+        ({"output": []}, "invalid_response"),
+        (
+            {
+                "output": [
+                    {"type": "message", "content": [{"type": "refusal", "refusal": "private"}]}
+                ]
+            },
+            "refused",
+        ),
+        ({"status": "incomplete", "output_text": "private"}, "incomplete"),
+        ({"output": [{"type": "function_call", "status": "incomplete"}]}, "incomplete"),
+        (None, "timeout"),
+    ],
+)
+def test_tool_turn_failures_keep_metadata_and_drop_sensitive_causes(
+    monkeypatch, caplog, payload, code
+):
+    def post(*args, **kwargs):
+        if payload is None:
+            raise httpx.TimeoutException("private")
+        return _response(200, json=payload)
+
+    monkeypatch.setattr(httpx, "post", post)
+    provider = OpenAILLMProvider(api_key="secret", model="test-model")
+    with pytest.raises(LLMUnavailable) as failure:
+        provider.complete_turn(
+            [{"role": "user", "content": "confidential"}],
+            tools=[{}],
+            schema=FundamentalAnalysis,
+            prompt_revision="test@v1",
+        )
+    assert failure.value.code == code
+    assert failure.value.__cause__ is failure.value.__context__ is None
+    assert f"code={code} model=test-model prompt_revision=test@v1 latency_ms=" in caplog.text
+    for value in ("private", "secret", "confidential"):
+        assert value not in caplog.text + str(failure.value)

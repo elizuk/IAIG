@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
-from app.models.schemas import AnalysisContext
+from app.models.schemas import AnalysisContext, ClaimStatement
+from app.services.claim_verification import verify_claims
 from app.services.company_snapshot import freshness_issues
 from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
@@ -268,6 +269,22 @@ def valuation(snapshot_api):
     prepare()
     overrides["/stocks/v1/splits"] = httpx.Response(200, json={"status": "OK", "results": []})
     return prepare
+
+
+def test_annual_pe_claim_needs_eps_and_price(valuation):
+    context = cli.get_company_snapshot_service().gather("AAPL")
+    pe = context.annual_pe
+    eps = pe.inputs[0].evidence.evidence_id
+    price = pe.price.evidence.evidence_id
+    claims = [
+        ClaimStatement(statement=f"Annual P/E was {pe.value}.", kind="fact", evidence_ids=ids)
+        for ids in ([eps], [price], [eps, price])
+    ]
+    assert [claim.verification for claim in verify_claims(context, claims)] == [
+        "unverified",
+        "unverified",
+        "verified",
+    ]
 
 
 def test_annual_pe_cli(valuation, capsys):
