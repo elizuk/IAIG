@@ -31,6 +31,7 @@ def test_parallel_workflow_returns_placeholder_findings():
 def test_agents_accept_structured_input():
     request = AnalysisRequest(subject="MSFT")
     fundamental = FundamentalAgent().run(request)
+    assert fundamental.status == "insufficient_data"
     market = MarketAgent().run(request)
     risk = RiskAgent().run(request)
     review = ReviewerAgent().run(request, [fundamental, market, risk])

@@ -1,5 +1,6 @@
 """Market-data client for Massive."""
 
+import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote
@@ -10,6 +11,9 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.models.schemas import ClosingPrice, Evidence, SplitCheck
+from app.tools.http import get as provider_get
+
+logger = logging.getLogger(__name__)
 
 
 class MarketDataUnavailable(RuntimeError):
@@ -18,6 +22,13 @@ class MarketDataUnavailable(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def _market_unavailable(code: str, message: str, exc: BaseException | None = None) -> None:
+    logger.warning("Massive request failed code=%s", code)
+    if exc is None:
+        raise MarketDataUnavailable(code, message)
+    raise MarketDataUnavailable(code, message) from exc
 
 
 def _session_date(timestamp: int) -> date:
@@ -64,14 +75,14 @@ class MarketDataClient:
         """
         symbol = ticker.strip().upper()
         if not self._api_key:
-            raise MarketDataUnavailable("missing_api_key", "Massive API key is missing.")
+            _market_unavailable("missing_api_key", "Massive API key is missing.")
 
         # SEC uses a dash for share classes that Massive represents with a dot.
         provider_symbol = symbol.replace("-", ".")
         ticker_path = quote(provider_symbol, safe="")
         url = f"https://api.massive.com/v2/aggs/ticker/{ticker_path}/prev"
         try:
-            response = httpx.get(
+            response = provider_get(
                 url,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 # Request the price observed in that session without split adjustments.
@@ -80,28 +91,20 @@ class MarketDataClient:
             )
             response.raise_for_status()
         except httpx.TimeoutException as exc:
-            raise MarketDataUnavailable("timeout", "Massive did not respond in time.") from exc
+            _market_unavailable("timeout", "Massive did not respond in time.", exc)
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 401:
-                raise MarketDataUnavailable(
-                    "invalid_api_key", "Massive rejected the API key."
-                ) from exc
+                _market_unavailable("invalid_api_key", "Massive rejected the API key.", exc)
             if status == 403:
-                raise MarketDataUnavailable(
-                    "access_denied", "Massive denied access. Check the API key and plan."
-                ) from exc
+                _market_unavailable(
+                    "access_denied", "Massive denied access. Check the API key and plan.", exc
+                )
             if status == 429:
-                raise MarketDataUnavailable(
-                    "rate_limited", "Massive rate limit was reached."
-                ) from exc
-            raise MarketDataUnavailable(
-                "provider_error", "Massive could not serve the price."
-            ) from exc
+                _market_unavailable("rate_limited", "Massive rate limit was reached.", exc)
+            _market_unavailable("provider_error", "Massive could not serve the price.", exc)
         except httpx.HTTPError as exc:
-            raise MarketDataUnavailable(
-                "connection_error", "Could not connect to Massive."
-            ) from exc
+            _market_unavailable("connection_error", "Could not connect to Massive.", exc)
 
         try:
             # Preserve the JSON decimal value without an intermediate binary float.
@@ -139,9 +142,9 @@ class MarketDataClient:
                 ),
             )
         except (KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
-            raise MarketDataUnavailable(
-                "invalid_response", "Massive returned invalid closing price data."
-            ) from exc
+            _market_unavailable(
+                "invalid_response", "Massive returned invalid closing price data.", exc
+            )
 
     def check_splits(self, price: ClosingPrice, start: date) -> SplitCheck:
         """Only an explicit, complete empty result supports the unchanged share basis."""
@@ -155,22 +158,20 @@ class MarketDataClient:
         )
         evidence = Evidence(source="Massive", url=str(url), locator="results")
         try:
-            response = httpx.get(
+            response = provider_get(
                 str(url), headers={"Authorization": f"Bearer {self._api_key}"}, timeout=10.0
             )
             response.raise_for_status()
             body = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise MarketDataUnavailable(
-                "splits_unavailable", "Could not verify split history."
-            ) from exc
+            _market_unavailable("splits_unavailable", "Could not verify split history.", exc)
         if (
             not isinstance(body, dict)
             or body.get("status") != "OK"
             or not isinstance(body.get("results"), list)
             or body.get("next_url")
         ):
-            raise MarketDataUnavailable("invalid_response", "Incomplete split history.")
+            _market_unavailable("invalid_response", "Incomplete split history.")
         return SplitCheck(
             ticker=price.ticker,
             start=start,

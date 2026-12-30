@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from app.config import get_settings
 from app.models.schemas import CompanyListing, Evidence, InstrumentVerification
+from app.tools.http import get as provider_get
 
 COMPANY_CATALOG_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions"
@@ -170,7 +171,7 @@ class SecEdgarClient:
             raise ValueError("An SEC CIK must contain exactly ten digits.")
 
         try:
-            response = httpx.get(
+            response = provider_get(
                 f"{COMPANY_FACTS_URL}/CIK{cik}.json",
                 headers={"User-Agent": self.user_agent},
                 timeout=10.0,
@@ -185,13 +186,16 @@ class SecEdgarClient:
             ):
                 raise ValueError("Invalid SEC Company Facts document.")
         except (httpx.HTTPError, ValueError) as exc:
+            logger.warning(
+                "SEC request failed operation=company_facts error=%s", type(exc).__name__
+            )
             raise SecCompanyFactsUnavailable("Could not load SEC Company Facts.") from exc
         return payload
 
     def list_companies(self) -> tuple[CompanyListing, ...]:
         """Load exchange listings, skipping invalid rows in a valid SEC catalog."""
         try:
-            response = httpx.get(
+            response = provider_get(
                 COMPANY_CATALOG_URL, headers={"User-Agent": self.user_agent}, timeout=10.0
             )
             response.raise_for_status()
@@ -206,6 +210,7 @@ class SecEdgarClient:
             ticker_index = fields.index("ticker")
             exchange_index = fields.index("exchange")
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("SEC request failed operation=catalog error=%s", type(exc).__name__)
             raise SecCatalogUnavailable("Could not load the SEC company catalog.") from exc
 
         listings = []
@@ -244,7 +249,7 @@ class SecEdgarClient:
             raise ValueError("An SEC CIK must contain exactly ten digits.")
 
         try:
-            response = httpx.get(
+            response = provider_get(
                 f"{SUBMISSIONS_URL}/CIK{cik}.json",
                 headers={"User-Agent": self.user_agent},
                 timeout=10.0,
@@ -288,6 +293,7 @@ class SecEdgarClient:
                 )
                 filings.append(filing)
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("SEC request failed operation=filings error=%s", type(exc).__name__)
             raise SecFilingsUnavailable("Could not load SEC filing metadata.") from exc
 
         return filings
@@ -307,11 +313,14 @@ class SecEdgarClient:
         """Download the selected filing and verify the ticker against its cover page."""
         document_url = str(filing.url)
         try:
-            response = httpx.get(
+            response = provider_get(
                 document_url, headers={"User-Agent": self.user_agent}, timeout=10.0
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
+            logger.warning(
+                "SEC request failed operation=filing_document error=%s", type(exc).__name__
+            )
             raise SecFilingsUnavailable("Could not load the SEC filing document.") from exc
 
         return verify_instrument_type(

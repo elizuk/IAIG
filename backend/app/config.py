@@ -26,12 +26,14 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    log_level: str = "INFO"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     database_path: str = "data/investments.db"
     qdrant_url: str = "http://qdrant:6333"
     llm_provider: str = ""
     llm_api_key: str = ""
+    llm_model: str = "gpt-6.2-sol"
     embedding_provider: str = ""
     embedding_model: str = ""
     sec_user_agent: str = "InvestmentAssistant contact@example.com"
