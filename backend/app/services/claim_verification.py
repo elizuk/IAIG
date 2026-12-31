@@ -131,6 +131,7 @@ def verify_claims(
     metrics: dict[str, FinancialResult],
     analysis: FundamentalAnalysis,
     documents: list[Evidence] | None = None,
+    document_year: int | None = None,
 ) -> tuple[list[Claim], list[str]]:
     document_ids = {source.evidence_id for source in documents or []}
     selected = dict.fromkeys(analysis.selected_metrics)
@@ -164,6 +165,8 @@ def verify_claims(
             continue
         ids = list(claim.evidence_ids)
         years = set()
+        if document_year and document_ids.intersection(claim.evidence_ids):
+            years.add(document_year)
         for fact in refs:
             ids.extend(fact.evidence_ids)
             item = fact.result

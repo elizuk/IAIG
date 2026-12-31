@@ -35,6 +35,7 @@ class DocumentSearch:
         self.index: IngestionResult | None = None
         self.queries: set[str] = set()
         self.document = document
+        self.fiscal_year: int | None = None
         self.failure: str | None = None
         cover = context.instrument_verification
         if (
@@ -51,6 +52,20 @@ class DocumentSearch:
         ):
             self.document = None
             self.report.limitations.append("filing_unavailable")
+            return
+
+        # A fiscal label can differ from both the filing and period-end calendar years.
+        filing = document.filing
+        years = {
+            fact.fiscal_year
+            for fact in context.financial_facts
+            if fact.period_end == filing.report_date
+            and fact.evidence.accession_number == filing.accession_number
+            and fact.evidence.url == filing.url
+            and fact.evidence.filed_on == filing.filed_on
+        }
+        if len(years) == 1:
+            self.fiscal_year = years.pop()
 
     def _error(self, code: str) -> str:
         if code not in self.report.limitations:
@@ -101,4 +116,6 @@ class DocumentSearch:
                     "text": row.text,
                 }
             )
-        return json.dumps({"filing": filing.model_dump(mode="json"), "passages": passages})
+        metadata = filing.model_dump(mode="json")
+        metadata["fiscal_year"] = self.fiscal_year
+        return json.dumps({"filing": metadata, "passages": passages})

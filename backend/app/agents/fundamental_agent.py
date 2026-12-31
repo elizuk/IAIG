@@ -7,6 +7,9 @@ import time
 from app.models.schemas import (
     AnalysisContext,
     AnalysisRequest,
+    Claim,
+    FinancialFact,
+    FinancialIndicator,
     FundamentalAnalysis,
     FundamentalFinding,
 )
@@ -54,6 +57,32 @@ def _tool_output(
         "call_id": call.call_id,
         "output": output,
     }
+
+
+def _fallback_summary(verified: list[Claim]) -> str:
+    groups = (
+        ("revenue_growth_yoy", "net_income_change", "operating_income_change", "revenue"),
+        ("operating_margin", "net_profit_margin", "net_income", "operating_income"),
+        ("free_cash_flow", "free_cash_flow_margin", "operating_cash_flow"),
+        ("annual_pe",),
+        ("current_ratio", "debt_to_equity", "net_debt", "total_debt"),
+    )
+    statements = []
+    for group in groups:
+        candidates = [
+            c
+            for c in verified
+            if isinstance(c.result, (FinancialFact, FinancialIndicator))
+            and c.result.metric in group
+        ]
+        if candidates:
+            latest = max(
+                candidates, key=lambda c: (c.result.period_end, -group.index(c.result.metric))
+            )
+            statements.append(latest.statement)
+    return "Model summary withheld. Deterministic fallback from verified results.\n" + " ".join(
+        statements[:4] or [verified[0].statement]
+    )
 
 
 class FundamentalAgent:
@@ -148,7 +177,12 @@ class FundamentalAgent:
                 input_items.append(_tool_output(request.context, call, search, rejected))
 
         report = search.report if search else None
-        claims, limitations = verify_claims(metrics, analysis, report.sources if report else None)
+        claims, limitations = verify_claims(
+            metrics,
+            analysis,
+            report.sources if report else None,
+            document_year=search.fiscal_year if search else None,
+        )
         if limited:
             limitations.append("tool_limit")
         if report and not report.limitations:
@@ -159,15 +193,13 @@ class FundamentalAgent:
                 ids.intersection(c.evidence_ids) and c.verification != "unverified" for c in claims
             ):
                 report.limitations.append("no_document_citations")
-        supported = [claim.statement for claim in claims if claim.verification == "verified"]
+        supported = [claim for claim in claims if claim.verification == "verified"]
         unsupported = any(claim.verification == "unverified" for claim in claims)
         unsafe_summary = has_figures(analysis.summary)
         if not supported:
             summary = "Assessment withheld because no supported financial result was selected."
         elif unsupported or unsafe_summary:
-            summary = "Model summary withheld. Verified financial results follow.\n" + " ".join(
-                supported[:2]
-            )
+            summary = _fallback_summary(supported)
         elif report and report.limitations:
             summary = "Model summary withheld because document coverage is incomplete. Review individual claims."
         else:
