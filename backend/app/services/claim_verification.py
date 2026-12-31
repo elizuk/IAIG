@@ -1,99 +1,183 @@
-"""Check citation coverage and literal numbers, without inferring meaning from prose."""
+"""Resolve financial selections from a snapshot. Model prose never verifies itself."""
 
 import re
-from datetime import date
 from decimal import Decimal
+from hashlib import sha256
 
 from app.models.schemas import (
     AnalysisContext,
     AnnualPE,
+    BalanceSheetFact,
     Claim,
-    ClaimStatement,
+    ClosingPrice,
     Evidence,
     FinancialFact,
+    FinancialIndicator,
+    FinancialResult,
+    FundamentalAnalysis,
 )
 
-_ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
-_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+")
-_SCALE = re.compile(r"\d\s*(?:thousand|million|billion|trillion|[kmbt])s?\b", re.I)
+def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
+    """Index original objects by run, metric and date. Exclude ambiguous entries."""
+    scope = f"{context.company.cik}:{context.listing.ticker}:{context.gathered_at.isoformat()}"
+    run = sha256(scope.encode()).hexdigest()[:10]
+    results: dict[str, FinancialResult] = {}
+    conflicts = set()
+
+    def key_for(item: FinancialResult) -> str:
+        if isinstance(item, ClosingPrice):
+            key = f"close:{item.session_date}"
+        else:
+            end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
+            key = f"{item.metric}:{end or 'undated'}"
+            if isinstance(item, AnnualPE) and item.price:
+                key += f":{item.price.session_date}"
+            if isinstance(item, FinancialIndicator) and item.comparison_period_end:
+                key += f":vs:{item.comparison_period_end}"
+        return f"{run}:{key}"
+
+    def add(item: FinancialResult) -> None:
+        ref = key_for(item)
+        if ref in results and results[ref] != item:
+            conflicts.add(ref)
+        else:
+            results.setdefault(ref, item)
+
+    for fact in context.financial_facts:
+        add(fact)
+    for history in context.historical_facts.values():
+        for fact in history:
+            add(fact)
+    if context.closing_price:
+        add(context.closing_price)
+    for indicator in context.indicators():
+        add(indicator)
+        for fact in indicator.inputs:
+            add(fact)
+    if conflicts:
+        for item in context.indicators():
+            if any(key_for(fact) in conflicts for fact in item.inputs):
+                conflicts.add(key_for(item))
+        for ref in conflicts:
+            del results[ref]
+    return results
+
+
+def format_value(value: Decimal, unit: str) -> str:
+    """Round only the display, retaining tiny nonzero amounts."""
+    if unit == "USD" and value.copy_abs() >= 1_000_000_000:
+        value = value / Decimal("1000000000")
+        unit = "billion USD"
+    text = f"{value:,.2f}"
+    if value and value.copy_abs() <= Decimal("0.005"):
+        text = str(value)
+    suffix = {"%": "%", "ratio": ""}.get(unit, f" {unit}")
+    return text + suffix
+
+
+def _sources(item: FinancialResult) -> list[str]:
+    if not isinstance(item, FinancialIndicator):
+        return [item.evidence.evidence_id] if item.evidence else []
+    if item.status != "available" or item.value is None or not item.period_end:
+        return []
+    periods = {item.period_end}
+    if item.comparison_period_end:
+        periods.add(item.comparison_period_end)
+    if periods != {
+        i.report_date if isinstance(i, BalanceSheetFact) else i.period_end for i in item.inputs
+    }:
+        return []
+    ids = [fact.evidence.evidence_id for fact in item.inputs]
+    if isinstance(item, AnnualPE):
+        price, check = item.price, item.split_check
+        if (
+            not price
+            or not price.evidence
+            or price.adjusted is not False
+            or not check
+            or not check.unchanged
+            or (check.ticker, check.start, check.end)
+            != (price.ticker, item.period_end, price.session_date)
+            or len(item.inputs) != 1
+            or item.inputs[0].metric != "diluted_eps"
+        ):
+            return []
+        ids.extend([price.evidence.evidence_id, check.evidence.evidence_id])
+    return list(dict.fromkeys(ids))
+
+
+def _statement(item: FinancialResult) -> str:
+    if isinstance(item, ClosingPrice):
+        return f"Close on {item.session_date} was {format_value(item.close, item.currency)}."
+    label = item.metric.replace("_", " ").capitalize()
+    if isinstance(item, AnnualPE):
+        label = f"Annual P/E on {item.price.session_date}"
+    end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
+    period = str(end)
+    if isinstance(item, FinancialIndicator) and item.comparison_period_end:
+        period += f" vs {item.comparison_period_end}"
+    return f"{label} ({period}) was {format_value(item.value, item.unit)}."
+
+
+def has_figures(text: str, years: set[int] | None = None) -> bool:
+    """Permit only explicit fiscal labels tied to the referenced periods."""
+    for year in years or ():
+        text = re.sub(rf"\bFY\s*{year}\b", "", text, flags=re.I)
+    return any(char.isnumeric() for char in text)
 
 
 def verify_claims(
-    context: AnalysisContext, claims: list[ClaimStatement], documents: list[Evidence] | None = None
+    metrics: dict[str, FinancialResult],
+    analysis: FundamentalAnalysis,
+    documents: list[Evidence] | None = None,
 ) -> list[Claim]:
-    """Each value may have several independent sets of supporting sources."""
-    support: dict[Decimal, list[tuple[str, set[str]]]] = {}
-    dates: dict[str, set[str]] = {}
+    document_ids = {source.evidence_id for source in documents or []}
+    selected = dict.fromkeys(analysis.selected_metrics)
+    for claim in analysis.claims:
+        selected.update(dict.fromkeys(claim.metric_refs))
 
-    def register(evidence: Evidence, *period: date) -> str:
-        dates.setdefault(evidence.evidence_id, set()).update(
-            day.isoformat() for day in (*period, evidence.filed_on) if day
+    facts: dict[str, Claim] = {}
+    for ref in selected:
+        item = metrics.get(ref)
+        ids = _sources(item) if item else []
+        facts[ref] = Claim(
+            kind="fact",
+            metric_refs=[ref],
+            evidence_ids=ids,
+            result=item,
+            statement=_statement(item) if ids else "Financial result unavailable or unsupported.",
+            verification="verified" if ids else "unverified",
         )
-        return evidence.evidence_id
 
-    document_ids = {register(source) for source in documents or []}
-    facts = list(context.financial_facts)
-    for history in context.historical_facts.values():
-        facts.extend(history)
-    cover = context.instrument_verification
-    if cover and cover.evidence:
-        register(cover.evidence)
-    price = context.closing_price
-    if price and price.evidence:
-        register(price.evidence, price.session_date)
-        support.setdefault(price.close, []).append((price.currency, {price.evidence.evidence_id}))
-
-    for indicator in context.indicators():
-        facts.extend(indicator.inputs)
-        sources = {item.evidence.evidence_id for item in indicator.inputs}
-        if isinstance(indicator, AnnualPE):
-            if indicator.split_check:
-                register(indicator.split_check.evidence)
-            if not indicator.price or not indicator.price.evidence or not sources:
-                continue
-            sources.add(register(indicator.price.evidence, indicator.price.session_date))
-        if sources and indicator.status == "available" and indicator.value is not None:
-            support.setdefault(indicator.value, []).append((indicator.unit, sources))
-    for fact in facts:
-        period = (
-            (fact.period_start, fact.period_end)
-            if isinstance(fact, FinancialFact)
-            else (fact.report_date,)
+    claims = list(facts.values())
+    for claim in analysis.claims:
+        refs = [facts[key] for key in dict.fromkeys(claim.metric_refs)]
+        ids = list(claim.evidence_ids)
+        years = set()
+        for fact in refs:
+            ids.extend(fact.evidence_ids)
+            item = fact.result
+            inputs = item.inputs if isinstance(item, FinancialIndicator) else [item]
+            years.update(
+                i.fiscal_year
+                for i in inputs
+                if isinstance(i, (FinancialFact, BalanceSheetFact)) and i.fiscal_year
+            )
+        supported = (
+            bool(ids)
+            and all(f.verification == "verified" for f in refs)
+            and document_ids.issuperset(claim.evidence_ids)
+            and (claim.kind != "fact" or bool(claim.evidence_ids))
+            and not has_figures(claim.statement, years)
         )
-        source = register(fact.evidence, *period)
-        support.setdefault(fact.value, []).append((fact.unit, {source}))
-
-    def check(claim: ClaimStatement) -> str:
-        cited = set(claim.evidence_ids)
-        if not cited or not cited <= dates.keys():
-            return "unverified"
-        text = claim.statement.replace("−", "-")
-        cited_dates = {day for key in cited for day in dates[key]}
-        if not cited_dates.issuperset(_ISO_DATE.findall(text)):
-            return "unverified"
-        text = re.sub(r"\bFY\s*\d{4}\b", "", _ISO_DATE.sub(" ", text), flags=re.I)
-        if _SCALE.search(text):
-            return "unverified"
-        matched = set()
-        for token in _NUMBER.finditer(text):
-            number = Decimal(token.group().replace(",", ""))
-            percent = text[token.end() :].lstrip().startswith("%")
-            options = [
-                ids
-                for unit, ids in support.get(number, [])
-                if ids <= cited and (not percent or unit == "%")
-            ]
-            if not options:
-                return "unverified"
-            matched.update(*options)
-        if matched and matched != cited - document_ids:
-            return "unverified"
-        if cited & document_ids:
-            return "unchecked"
-        return "verified" if matched and claim.kind == "fact" else "unchecked"
-
-    return [
-        Claim(**claim.model_dump(exclude={"verification"}), verification=check(claim))
-        for claim in claims
-    ]
+        claims.append(
+            Claim(
+                statement=claim.statement,
+                kind=claim.kind,
+                metric_refs=claim.metric_refs,
+                evidence_ids=list(dict.fromkeys(ids)),
+                verification="unchecked" if supported else "unverified",
+            )
+        )
+    return claims

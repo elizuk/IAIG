@@ -1,5 +1,6 @@
 """Interpret a single snapshot with bounded, validated tool calls."""
 
+import json
 import logging
 import time
 
@@ -10,7 +11,7 @@ from app.models.schemas import (
     FundamentalFinding,
 )
 from app.prompts import load_prompt, render_prompt
-from app.services.claim_verification import verify_claims
+from app.services.claim_verification import has_figures, metric_lookup, verify_claims
 from app.services.llm_provider import (
     ChatMessage,
     LLMProvider,
@@ -78,21 +79,34 @@ class FundamentalAgent:
             task.text += "\n\n" + instructions.text
             prompt_revision += "+" + instructions.revision_id
             tools.append(DOCUMENT_TOOL)
-        # Full indicator inputs and formulas remain available on demand.
-        compact = {"__all__": {"formula", "inputs"}}
-        snapshot = request.context.model_dump_json(
-            exclude={
-                "performance": compact,
-                "financial_health": compact,
-                "cash_flow": compact,
-                "annual_pe": {"formula", "inputs", "price"},
-            }
+        metrics = metric_lookup(request.context)
+        snapshot = request.context.model_dump(
+            mode="json", include={"listing", "issues", "gathered_at"}
         )
+        # Formulas, inputs and source metadata remain available through the tool.
+        snapshot["metrics"] = {
+            key: item.model_dump(
+                mode="json",
+                exclude_none=True,
+                include={
+                    "value",
+                    "unit",
+                    "close",
+                    "currency",
+                    "fiscal_year",
+                    "period_start",
+                    "comparison_period_start",
+                    "status",
+                    "reason",
+                },
+            )
+            for key, item in metrics.items()
+        }
         input_items: list[dict] = [
             ChatMessage(role="system", content=system.text).model_dump(),
             ChatMessage(
                 role="user",
-                content=f"{task.text}\n\nAnalysisContext:\n{snapshot}",
+                content=f"{task.text}\n\nAnalysisContext:\n{json.dumps(snapshot)}",
             ).model_dump(),
         ]
 
@@ -136,7 +150,7 @@ class FundamentalAgent:
             )
 
         report = search.report if search else None
-        claims = verify_claims(request.context, analysis.claims, report.sources if report else None)
+        claims = verify_claims(metrics, analysis, report.sources if report else None)
         if report and not report.limitations:
             ids = {source.evidence_id for source in report.sources}
             if not report.calls:
@@ -147,14 +161,11 @@ class FundamentalAgent:
                 report.limitations.append("no_document_citations")
         supported = any(claim.verification == "verified" for claim in claims)
         unsupported = any(claim.verification == "unverified" for claim in claims)
+        unsafe_summary = has_figures(analysis.summary)
         if not supported:
-            summary = (
-                "Assessment withheld because no factual claim passed the numerical evidence checks."
-            )
-        elif unsupported:
-            summary = (
-                "Model summary withheld because some claims lack support. Review individual claims."
-            )
+            summary = "Assessment withheld because no supported financial result was selected."
+        elif unsupported or unsafe_summary:
+            summary = "Model summary withheld due to unsupported claims or figures. Review individual claims."
         elif report and report.limitations:
             summary = "Model summary withheld because document coverage is incomplete. Review individual claims."
         else:
@@ -162,6 +173,7 @@ class FundamentalAgent:
         partial = (
             request.context.issues
             or unsupported
+            or unsafe_summary
             or not supported
             or (report and report.limitations)
         )

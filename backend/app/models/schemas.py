@@ -290,6 +290,9 @@ class CompanySnapshot(BaseModel):
     issues: list[DataIssue] = Field(default_factory=list)
 
 
+FinancialResult = AnnualPE | FinancialIndicator | FinancialFact | BalanceSheetFact | ClosingPrice
+
+
 class AnalysisContext(CompanySnapshot):
     """The latest snapshot plus earlier annual facts and all annual performance results."""
 
@@ -316,18 +319,20 @@ class AnalysisRequest(BaseModel):
 _EVIDENCE_ID = r"^ev_[0-9a-f]{16}$"
 
 
-class ClaimStatement(BaseModel):
+class ClaimStatement(BaseModel, extra="forbid"):
     """Raw model statement. Citation failures are evaluated per claim."""
 
     statement: str = Field(min_length=1)
     kind: Literal["fact", "interpretation", "scenario"]
-    # Constrain generation, but accept a list of strings locally for verification.
+    metric_refs: list[str]
     evidence_ids: list[str] = Field(
-        json_schema_extra={"minItems": 1, "items": {"type": "string", "pattern": _EVIDENCE_ID}}
+        json_schema_extra={"items": {"type": "string", "pattern": _EVIDENCE_ID}}
     )
 
 
 class Claim(ClaimStatement):
+    metric_refs: list[str] = Field(default_factory=list)
+    result: FinancialResult | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_ids: list[str] = Field(default_factory=list)
     verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
@@ -335,8 +340,10 @@ class Claim(ClaimStatement):
     def validate_evidence(self) -> "Claim":
         if self.verification == "unverified":
             return self
-        if self.verification == "verified" and self.kind != "fact":
-            raise ValueError("Only factual claims can be verified.")
+        if self.verification == "verified" and (
+            self.kind != "fact" or self.result is None or len(self.metric_refs) != 1
+        ):
+            raise ValueError("Verified facts require one resolved financial result.")
         if self.kind == "fact" and not self.evidence_ids:
             raise ValueError("A fact requires at least one evidence id.")
         if any(not re.fullmatch(_EVIDENCE_ID, item) for item in self.evidence_ids):
@@ -354,10 +361,11 @@ class AgentFinding(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
-class FundamentalAnalysis(BaseModel):
+class FundamentalAnalysis(BaseModel, extra="forbid"):
     """Structured model output for one fundamental assessment."""
 
     summary: str = Field(min_length=1)
+    selected_metrics: list[str]
     claims: list[ClaimStatement]
 
 
