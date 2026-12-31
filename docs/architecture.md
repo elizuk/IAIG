@@ -160,7 +160,9 @@ Python resolves each distinct selected or cited key against the original objects
 
 Selected or cited unavailable indicators share one entry per reason in `fundamental.limitations`. Python replaces qualitative explanations based solely on these indicators with snapshot metadata. They cannot support figures. Data gaps and rejected excess calls make results partial but allow a labeled model summary.
 
-Only cited fiscal year labels may contain digits in model statements. This can flag section numbers and misses numbers written in words. Unsupported claims or digits in the summary trigger a fallback of up to two verified facts. Incomplete retrieval or no verified facts also suppress the model summary.
+Model statements allow digits only in fiscal year labels supported by cited metrics or retrieved passages. For the selected 10-K, annual facts matching its accession, URL, filing date and reporting end must agree on one fiscal year. The submission year alone is insufficient. This check can flag section numbers and misses numbers written in words.
+
+Unsupported claims or digits in the summary trigger a deterministic fallback with up to four verified results, preferring recent periods across distinct financial areas. Incomplete retrieval or no verified facts also suppress the model summary. Limitations remain visible and the finding stays partial.
 
 ## Target architecture
 

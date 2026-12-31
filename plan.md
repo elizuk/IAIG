@@ -269,9 +269,10 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 - [x] Link retrieved fragments to Evidence and test attribution with fixed vectors.
 - [x] Implement `search_company_documents` and verify `--fundamental-rag` with mocked model turns and local Qdrant.
 - [x] Demonstrate live retrieval and manually check four cited claims in the [pre-refactor AAPL run](docs/evaluation.md#preliminary-aapl-agent-run).
-- [ ] Repeat live RAG analysis and check financial references and passage grounding after the refactor.
+- [x] Repeat the [paired AAPL trial](docs/evaluation.md#second-aapl-reliability-check) after the financial reference refactor and review the accepted values and cited passages.
+- [ ] Confirm the offline-tested fiscal year and fallback changes live and review valuation coverage in both variants.
 - [ ] Expand retrieval to relevant 10-Q filings.
-- [ ] Evaluate semantic relevance and source attribution on real filing queries.
+- [ ] Evaluate relevance, attribution and abstention across companies and unsupported queries.
 - [ ] Test live resistance to document-based prompt injection. Offline checks cover backend permissions and citation scope.
 
 **Definition of Done:** The Fundamental agent independently retrieves relevant passages from company filings, uses them to support its analysis, and cites verifiable document sources.
