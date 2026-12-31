@@ -19,7 +19,7 @@ from app.services.llm_provider import (
     ToolCall,
     get_llm_provider,
 )
-from app.tools.document_search import DOCUMENT_TOOL, MAX_RAG_CALLS, MAX_SEARCHES, DocumentSearch
+from app.tools.document_search import DOCUMENT_TOOL, MAX_SEARCHES, DocumentSearch
 from app.tools.financial_tools import (
     FINANCIAL_INDICATOR_TOOL,
     MAX_TOOL_CALLS,
@@ -31,9 +31,14 @@ from app.tools.sec_edgar import FilingDocument
 logger = logging.getLogger(__name__)
 
 
-def _tool_output(context: AnalysisContext, call: ToolCall, search: DocumentSearch | None) -> dict:
+def _tool_output(
+    context: AnalysisContext, call: ToolCall, search: DocumentSearch | None, limited: bool
+) -> dict:
     started = time.perf_counter()
-    if search and call.name == DOCUMENT_TOOL["name"]:
+    if limited:
+        output = json.dumps({"error": "tool_limit"})
+        logger.warning("Fundamental tool rejected name=%s code=tool_limit", call.name)
+    elif search and call.name == DOCUMENT_TOOL["name"]:
         output = search.execute(call.arguments)
     else:
         output = execute_financial_tool(context, call.name, call.arguments)
@@ -68,17 +73,18 @@ class FundamentalAgent:
             )
 
         system = load_prompt("uc1_system")
-        limit = MAX_RAG_CALLS if rag else MAX_TOOL_CALLS
-        task = render_prompt("fundamental_analysis", subject=request.subject, limit=limit)
+        task = render_prompt("fundamental_analysis", subject=request.subject, limit=MAX_TOOL_CALLS)
         provider = self._provider or get_llm_provider()
         prompt_revision = f"{system.revision_id}+{task.revision_id}"
         tools = [FINANCIAL_INDICATOR_TOOL]
+        remaining = {FINANCIAL_INDICATOR_TOOL["name"]: MAX_TOOL_CALLS}
         search = DocumentSearch(request.context, document) if rag else None
         if search:
             instructions = render_prompt("fundamental_rag", searches=MAX_SEARCHES)
             task.text += "\n\n" + instructions.text
             prompt_revision += "+" + instructions.revision_id
             tools.append(DOCUMENT_TOOL)
+            remaining[DOCUMENT_TOOL["name"]] = MAX_SEARCHES
         metrics = metric_lookup(request.context)
         snapshot = request.context.model_dump(
             mode="json", include={"listing", "issues", "gathered_at"}
@@ -110,11 +116,16 @@ class FundamentalAgent:
             ).model_dump(),
         ]
 
-        tool_calls = 0
-        while True:
+        # Even unknown or repeatedly rejected requests cannot extend the turn budget.
+        max_tool_turns = sum(remaining.values())
+        limited = False
+        for index in range(max_tool_turns + 1):
+            available = [tool for tool in tools if remaining[tool["name"]]]
+            if index == max_tool_turns:
+                available = []
             turn = provider.complete_turn(
                 input_items,
-                tools=tools,
+                tools=available or None,
                 schema=FundamentalAnalysis,
                 prompt_revision=prompt_revision,
             )
@@ -125,32 +136,21 @@ class FundamentalAgent:
                     )
                 analysis = turn.parsed
                 break
-            tool_calls += len(turn.tool_calls)
-            if tool_calls > limit:
-                logger.warning(
-                    "Fundamental analysis failed code=tool_limit model=%s prompt_revision=%s latency_ms=%s",
-                    turn.model,
-                    prompt_revision,
-                    turn.latency_ms,
-                )
-                if search:
-                    search.report.limitations.append("tool_limit")
-                    return FundamentalFinding(
-                        subject=request.subject,
-                        status="partial",
-                        summary="Assessment withheld because the tool-call limit was exceeded.",
-                        retrieval=search.report,
-                    )
-                raise LLMUnavailable(
-                    "tool_limit", "Fundamental analysis exceeded the tool-call limit."
-                )
+            if not available:
+                raise LLMUnavailable("tool_limit", "Expected a final answer without tool calls.")
             input_items.extend(turn.output_items)
-            input_items.extend(
-                _tool_output(request.context, call, search) for call in turn.tool_calls
-            )
+            for call in turn.tool_calls:
+                rejected = remaining.get(call.name) == 0
+                if rejected:
+                    limited = True
+                elif call.name in remaining:
+                    remaining[call.name] -= 1
+                input_items.append(_tool_output(request.context, call, search, rejected))
 
         report = search.report if search else None
-        claims = verify_claims(metrics, analysis, report.sources if report else None)
+        claims, limitations = verify_claims(metrics, analysis, report.sources if report else None)
+        if limited:
+            limitations.append("tool_limit")
         if report and not report.limitations:
             ids = {source.evidence_id for source in report.sources}
             if not report.calls:
@@ -159,19 +159,22 @@ class FundamentalAgent:
                 ids.intersection(c.evidence_ids) and c.verification != "unverified" for c in claims
             ):
                 report.limitations.append("no_document_citations")
-        supported = any(claim.verification == "verified" for claim in claims)
+        supported = [claim.statement for claim in claims if claim.verification == "verified"]
         unsupported = any(claim.verification == "unverified" for claim in claims)
         unsafe_summary = has_figures(analysis.summary)
         if not supported:
             summary = "Assessment withheld because no supported financial result was selected."
         elif unsupported or unsafe_summary:
-            summary = "Model summary withheld due to unsupported claims or figures. Review individual claims."
+            summary = "Model summary withheld. Verified financial results follow.\n" + " ".join(
+                supported[:2]
+            )
         elif report and report.limitations:
             summary = "Model summary withheld because document coverage is incomplete. Review individual claims."
         else:
             summary = f"Model summary (not independently verified)\n{analysis.summary}"
         partial = (
             request.context.issues
+            or limitations
             or unsupported
             or unsafe_summary
             or not supported
@@ -182,5 +185,6 @@ class FundamentalAgent:
             summary=summary,
             status="partial" if partial else "complete",
             claims=claims,
+            limitations=limitations,
             retrieval=report,
         )

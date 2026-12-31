@@ -131,28 +131,37 @@ def verify_claims(
     metrics: dict[str, FinancialResult],
     analysis: FundamentalAnalysis,
     documents: list[Evidence] | None = None,
-) -> list[Claim]:
+) -> tuple[list[Claim], list[str]]:
     document_ids = {source.evidence_id for source in documents or []}
     selected = dict.fromkeys(analysis.selected_metrics)
     for claim in analysis.claims:
         selected.update(dict.fromkeys(claim.metric_refs))
 
     facts: dict[str, Claim] = {}
+    missing: dict[str, set[str]] = {}
     for ref in selected:
         item = metrics.get(ref)
+        if isinstance(item, FinancialIndicator) and item.status == "unavailable":
+            missing.setdefault(item.reason, set()).add(item.metric)
+            continue
         ids = _sources(item) if item else []
         facts[ref] = Claim(
             kind="fact",
             metric_refs=[ref],
             evidence_ids=ids,
             result=item,
-            statement=_statement(item) if ids else "Financial result unavailable or unsupported.",
+            statement=_statement(item) if ids else "Unsupported financial reference.",
             verification="verified" if ids else "unverified",
         )
 
     claims = list(facts.values())
     for claim in analysis.claims:
-        refs = [facts[key] for key in dict.fromkeys(claim.metric_refs)]
+        refs = [facts[key] for key in dict.fromkeys(claim.metric_refs) if key in facts]
+        unavailable = any(key not in facts for key in claim.metric_refs)
+        # Replace prose about missing data with the actual reasons. Keep suspicious
+        # figures, mixed references and citations visible for rejection below.
+        if unavailable and not refs and not claim.evidence_ids and not has_figures(claim.statement):
+            continue
         ids = list(claim.evidence_ids)
         years = set()
         for fact in refs:
@@ -166,6 +175,7 @@ def verify_claims(
             )
         supported = (
             bool(ids)
+            and not unavailable
             and all(f.verification == "verified" for f in refs)
             and document_ids.issuperset(claim.evidence_ids)
             and (claim.kind != "fact" or bool(claim.evidence_ids))
@@ -180,4 +190,7 @@ def verify_claims(
                 verification="unchecked" if supported else "unverified",
             )
         )
-    return claims
+    limitations = [
+        f"Unavailable ({', '.join(sorted(names))}). {reason}" for reason, names in missing.items()
+    ]
+    return claims, limitations

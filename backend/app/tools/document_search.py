@@ -12,7 +12,6 @@ from app.rag.retriever import QdrantRetriever, RetrievalError
 from app.tools.sec_edgar import FilingDocument
 
 logger = logging.getLogger(__name__)
-MAX_RAG_CALLS = 5
 MAX_SEARCHES = 2
 MAX_PASSAGES = 3
 

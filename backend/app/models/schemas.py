@@ -381,6 +381,7 @@ class FundamentalFinding(AgentFinding):
     """Output from the company fundamentals branch."""
 
     agent: str = "fundamental"
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
     retrieval: RetrievalReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
