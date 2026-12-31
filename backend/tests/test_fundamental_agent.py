@@ -12,7 +12,9 @@ from app.agents.fundamental_agent import FundamentalAgent
 from app.models.schemas import (
     AnalysisContext,
     AnalysisRequest,
+    AnnualPE,
     Claim,
+    ClosingPrice,
     CompanyIdentity,
     CompanyListing,
     DataIssue,
@@ -175,7 +177,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v4"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v5"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -441,6 +443,71 @@ def test_valid_references_alone_do_not_verify_prose(kind):
     source = context.financial_facts[0].evidence.evidence_id
     claim = Claim(statement="Growth is strong.", kind=kind, evidence_ids=[source])
     assert verify_claims(context, [claim])[0].verification == "unchecked"
+
+
+def test_aapl_annual_pe_with_session_date_and_exact_inputs():
+    context = _context()
+    price = ClosingPrice(
+        ticker="AAPL",
+        close=Decimal("339.98"),
+        currency="USD",
+        adjusted=False,
+        session_date=date(2026, 12, 30),
+        source="Massive",
+        evidence=Evidence(source="Massive", url="https://example.com/AAPL"),
+    )
+    eps = context.financial_facts[0].model_copy(
+        update={
+            "metric": "diluted_eps",
+            "unit": "USD/shares",
+            "value": Decimal("8.98"),
+            "evidence": _evidence().model_copy(update={"locator": "Item 8 diluted EPS"}),
+        }
+    )
+    context.closing_price = price
+    context.annual_pe = AnnualPE(
+        price=price,
+        inputs=[eps],
+        value=price.close / eps.value,
+        status="available",
+        period_start=eps.period_start,
+        period_end=eps.period_end,
+    )
+    statement = (
+        "Apple's annual P/E was 37.85968819599109131403118040, calculated using the "
+        "unadjusted closing price of 339.98 USD on 2026-12-30 and diluted EPS of "
+        "8.98 USD/shares for FY 2026."
+    )
+    ids = [price.evidence.evidence_id, eps.evidence.evidence_id]
+    for old, new, expected in [
+        ("2026-12-30", "2026-12-30", "verified"),
+        ("2026-12-30", "2026-12-29", "unverified"),
+        ("2026-12-30", "2026-02-30", "unverified"),
+        ("339.98", "339.99", "unverified"),
+        ("118040", "118041", "unverified"),
+    ]:
+        claim = Claim(statement=statement.replace(old, new), kind="fact", evidence_ids=ids)
+        assert verify_claims(context, [claim])[0].verification == expected
+
+    unrelated = Claim(
+        statement="Diluted EPS was 8.98 USD/shares on 2026-12-30.",
+        kind="fact",
+        evidence_ids=[eps.evidence.evidence_id],
+    )
+    assert verify_claims(context, [unrelated])[0].verification == "unverified"
+
+
+def test_negative_values_and_dates_require_the_cited_source():
+    context = _context()
+    income = context.financial_facts[1]
+    income.value = Decimal("-42")
+    for value, expected in [("-42", "verified"), ("42", "unverified"), ("-41", "unverified")]:
+        claim = Claim(
+            statement=f"Income was {value} USD through 2026-09-26.",
+            kind="fact",
+            evidence_ids=[income.evidence.evidence_id],
+        )
+        assert verify_claims(context, [claim])[0].verification == expected
 
 
 def test_numbers_require_their_own_sources_and_all_indicator_inputs():
