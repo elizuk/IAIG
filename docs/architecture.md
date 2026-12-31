@@ -144,9 +144,11 @@ Evidence IDs identify source locations within the run. SEC facts include accessi
 
 ### Fundamental prototype
 
-Both CLI variants send a compact view of one snapshot. Financial keys include a run prefix derived from CIK, ticker and acquisition time, a metric and the relevant reporting, comparison or market dates. The model copies keys into `selected_metrics` and claim-level `metric_refs`. The baseline allows three `get_financial_indicator` calls for the latest formula, inputs and limitations. Invalid calls consume the same budget.
+Both CLI variants send a compact view of one snapshot. Financial keys include a run prefix derived from CIK, ticker and acquisition time, a metric and the relevant reporting, comparison or market dates. The model copies keys into `selected_metrics` and claim-level `metric_refs`. Both variants allow three `get_financial_indicator` calls for the latest formula, inputs and limitations.
 
-`--fundamental-rag` allows five total calls, including two [document searches](../backend/app/tools/document_search.py) of up to three passages each. The model supplies only a question. The backend binds search to the verified cover and selected 10-K from `gather_with_document`. The first search indexes or reuses that filing. Further queries share the same version and duplicates skip embedding. Passages enter as untrusted tool data. The finding retains source locators, version, reuse, call count and limitations without passage text.
+`--fundamental-rag` adds two [document searches](../backend/app/tools/document_search.py) of up to three passages each. The model supplies only a question. The backend binds search to the verified cover and selected 10-K from `gather_with_document`. The first search indexes or reuses that filing. Further queries share the same version and duplicates skip embedding. Passages enter as untrusted tool data. The finding retains source locators, version, reuse, call count and limitations without passage text.
+
+Budgets span turns. Invalid arguments consume a slot. Each excess call receives `tool_limit` under its own call ID while other permitted calls run. After exhaustion or the turn cap, the agent requests a structured answer without tools. This bounds model requests to four for the baseline and six with retrieval.
 
 Each turn requests strict `FundamentalAnalysis` output alongside tools. With `store=false`, the agent replays all [response items](https://developers.openai.com/api/docs/guides/reasoning/), including encrypted reasoning, before matching tool outputs by call ID. The adapter rejects refusals, incomplete turns and malformed results. Pydantic validates final JSON. Only Python assigns [claim verification](../backend/app/services/claim_verification.py).
 
@@ -154,9 +156,11 @@ Python resolves each distinct selected or cited key against the original objects
 
 - `verified` identifies Python-generated financial facts with available results and sources.
 - `unchecked` identifies model prose with valid references. Python derives financial citations. The model must cite returned passage IDs for documentary facts and premises. Relevance, causality and completeness still require review.
-- `unverified` flags missing, ambiguous, unknown or unavailable references and unexpected figures. Other valid selections survive.
+- `unverified` flags absent, ambiguous or unknown references, unsupported claims and unexpected figures. Other valid selections survive.
 
-Model statements may contain digits only in fiscal year labels tied to cited inputs. Summaries must be digit-free. This conservative check can flag section numbers and misses numbers written in words. Unsupported claims, numerical summaries, no verified facts or incomplete retrieval make findings partial and suppress the model summary. Snapshot issues also make findings partial. Retained summaries are labeled unverified.
+Selected or cited unavailable indicators share one entry per reason in `fundamental.limitations`. Python replaces qualitative explanations based solely on these indicators with snapshot metadata. They cannot support figures. Data gaps and rejected excess calls make results partial but allow a labeled model summary.
+
+Only cited fiscal year labels may contain digits in model statements. This can flag section numbers and misses numbers written in words. Unsupported claims or digits in the summary trigger a fallback of up to two verified facts. Incomplete retrieval or no verified facts also suppress the model summary.
 
 ## Target architecture
 

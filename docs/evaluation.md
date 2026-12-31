@@ -41,7 +41,27 @@ This was a preliminary retrieval check on one filing. It provides no basis for a
 
 Before the financial reference refactor, one live `gpt-6-luna` run used two model calls, three financial tool calls and two document searches. It reused the index and returned six passages, five unique. We manually compared four document-based claims with their cited passages and found a reasonable basis for all four.
 
-The previous verifier labeled three claims verified, five unchecked and two unverified overall. The run used 15,992 input tokens and 3,640 output tokens and took approximately 24.78 seconds end to end. This single observation is separate from the formal comparison. The revised contract still needs live testing.
+The previous verifier labeled three claims verified, five unchecked and two unverified overall. The run used 15,992 input tokens and 3,640 output tokens and took approximately 24.78 seconds end to end.
+
+## Preliminary AAPL reliability check
+
+After the financial reference refactor, both `gpt-6-luna` variants used a shared snapshot acquired in 2.426 seconds. These results precede the tool budget and missing-data fixes.
+
+| Metric | Fundamental | Fundamental + RAG |
+|---|---:|---:|
+| Agent latency | 20.156 s | 1.066 s |
+| Input tokens | 7,650 | 3,259 |
+| Output tokens | 3,472 | 163 |
+| LLM requests | 2 | 1 |
+| Verified financial facts | 14 | 0 |
+| Unverified claims | 5 | 0 |
+| Unchecked claims | 6 | 0 |
+| Executed document searches | 0 | 0 |
+| Status | partial | partial |
+
+We independently recalculated all 14 baseline facts and confirmed them. The six interpretations appeared reasonable. One missing debt input accounted for four unverified items. A repeated financial fact lacked a required document citation. The agent withheld the summary.
+
+The RAG run requested four financial calls and two searches together. The five-call limit stopped the whole batch before retrieval. Its latency and token counts measure a failed run and cannot serve as a successful performance benchmark. This check provides no evidence of RAG quality. Both variants need another live run.
 
 ## First reference cases
 
