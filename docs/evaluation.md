@@ -29,6 +29,14 @@ Plan one record per case and variant. Use null for unassessed fields and preserv
 
 Freeze snapshots and document versions per case. Keep the plain baseline query-only. Compare each answer against the same references using the [UC1 criteria](uc1.md#evaluation). Check figures and formulas separately from citation relevance. Review unsupported claims, material risks and missing report sections manually. Record end-to-end time, sum usage across calls and estimate cost using dated model rates. Missing measurements stay null.
 
+## Preliminary AAPL retrieval experiment
+
+We used live OpenAI embeddings to index 48 chunks from [Apple’s FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) in Qdrant and confirmed index reuse. We asked ten natural-language questions and manually inspected the first 300 characters of each of the top three results.
+
+The most relevant excerpt sometimes ranked second. A competitor-related passage scored 0.6075 in cosine similarity, but the inspected text showed no competitor names. Questions about manufacturing electric vehicles and colonizing Mars returned matches scoring 0.4123 and 0.3068 respectively, without supporting answers in the excerpts.
+
+This was a preliminary retrieval check on one filing. It provides no basis for a universal similarity threshold. Formal comparison of the four variants and evaluation of when the agent withholds an answer remain open.
+
 ## First reference cases
 
 | Case id | Input | What it checks | Reference |

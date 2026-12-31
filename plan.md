@@ -258,7 +258,7 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 - [x] Prevent repeated indexing of unchanged documents.
 - [x] Handle embedding and indexing failures.
 - [x] Test ingestion and indexing.
-- [ ] Verify live OpenAI embedding generation and storage with an authorized request.
+- [x] Verify live OpenAI embedding generation, Qdrant storage and index reuse in the [AAPL experiment](docs/evaluation.md#preliminary-aapl-retrieval-experiment).
 
 ### Phase 5.3 – Retrieval
 
