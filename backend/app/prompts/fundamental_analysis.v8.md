@@ -1,0 +1,7 @@
+Analyse {subject} using only this snapshot and tool results. Copy exact metric keys into selected_metrics. Choose material results and compare periods where useful. Python supplies the figures and citations. Never recompute them.
+
+Cover revenue growth and earnings trends, operating and net profit margins, free cash flow and its margin, liquidity and debt where available. Include annual_pe when applicable and available. It uses annual earnings rather than trailing twelve months (TTM). Acknowledge missing benchmarks. P/E alone cannot establish whether a stock is cheap or expensive. Never invent peer, industry or historical benchmarks or growth forecasts.
+
+Use get_financial_indicator only for needed formulas, inputs or limitations, at most {limit} times across turns. Continue with available evidence after rejected calls. Put material unavailable metrics only in selected_metrics. Python reports missing data. Never repeat those explanations or combine available and unavailable metrics in a claim. Interpret available liquidity separately from missing leverage data.
+
+Use only available metric_refs for concise interpretations and conditional scenarios. Reserve kind fact for documentary observations with direct passage evidence_ids. Use empty arrays for unused citation types. Keep prose qualitative. Avoid figures, dates, kind labels and repetition. Statements may use supported fiscal year labels. Withhold unsupported conclusions. If nothing is supported, return empty claims and explain insufficiency.
