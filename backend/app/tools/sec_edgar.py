@@ -84,12 +84,26 @@ def verify_instrument_type(
             # Collapse identical tags while preserving conflicting values for validation.
             rows.setdefault(context, {}).setdefault(field, set()).add(value)
 
-    matching_contexts = [
-        context
-        for context, row in rows.items()
-        if {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
-        == {symbol.replace(".", "-")}
-    ]
+    matching_contexts = []
+    for context, row in rows.items():
+        symbols = {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
+        if symbol.replace(".", "-") in symbols:
+            if len(symbols) != 1:
+                return InstrumentVerification(ticker=symbol, status="unconfirmed")
+            matching_contexts.append(context)
+
+    # A filing can reuse the equity symbol for separately registered notes.
+    # Exclude only complete, unambiguous debt rows on the same exchange.
+    if len(matching_contexts) > 1:
+        exchanges = [rows[c].get("dei:securityexchangename", set()) for c in matching_contexts]
+        if len(exchanges[0]) == 1 and all(e == exchanges[0] for e in exchanges):
+            for key in matching_contexts.copy():
+                titles = rows[key].get("dei:security12btitle", set())
+                if len(titles) == 1 and re.fullmatch(
+                    r"\d+(?:\.\d+)?% (?:notes|bonds|debentures) due \d{4}", next(iter(titles)), re.I
+                ):
+                    matching_contexts.remove(key)
+
     # A missing or ambiguous context cannot establish an instrument type.
     if len(matching_contexts) != 1:
         return InstrumentVerification(ticker=symbol, status="unconfirmed")
@@ -125,7 +139,7 @@ def verify_instrument_type(
         instrument_type=instrument_type,
         single_common_class=bool(
             re.fullmatch(
-                r"common (?:stock|shares)(?:,? (?:\$[0-9.]+|no) par value(?: per share)?)?",
+                r"common (?:stock|shares)(?:,? (?:\$ ?[0-9.]+|no) par value(?: per share)?)?",
                 title_key,
             )
             and all(

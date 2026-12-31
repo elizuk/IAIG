@@ -104,6 +104,7 @@ class LLMProvider(Protocol):
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        required_tool: str | None = None,
         schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
@@ -142,6 +143,7 @@ class UnconfiguredLLMProvider:
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        required_tool: str | None = None,
         schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
@@ -187,6 +189,7 @@ class PendingLLMProvider:
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        required_tool: str | None = None,
         schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
@@ -250,6 +253,7 @@ class OpenAILLMProvider:
         input_items: list[dict],
         *,
         tools: list[dict] | None = None,
+        required_tool: str | None = None,
         schema: type[BaseModel] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
@@ -266,6 +270,9 @@ class OpenAILLMProvider:
             body["text"] = {"format": _json_schema_format(schema)}
         if tools:
             body["tools"] = tools
+            if required_tool:
+                body["tool_choice"] = {"type": "function", "name": required_tool}
+                body["parallel_tool_calls"] = False
             body["include"] = ["reasoning.encrypted_content"]
 
         usage = None

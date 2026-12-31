@@ -250,6 +250,7 @@ def _attempt(config, ticker, variant, repetition, info, snapshot, document, pric
         timestamp=datetime.now(UTC).isoformat(),
         model=config["model"],
         embedding_model=config["embedding_model"] if rag else None,
+        search_required=rag and info["retrieval_eligible"],
         prompt_revision=None,
         snapshot_timestamp=None if plain else info.get("snapshot_timestamp"),
         filing_accession=None if plain else (info.get("filing") or {}).get("accession_number"),
