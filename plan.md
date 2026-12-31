@@ -217,9 +217,9 @@ Build the first analytical workflow using real financial data.
 - [ ] Demonstrate a live LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
 - [x] Introduce tool-call and execution limits.
 - [x] Validate structured agent results.
-- [x] Check literal numerical claims against cited inputs within the [prototype limits](docs/architecture.md#fundamental-prototype).
+- [x] Resolve selected financial results and derive their citations in [Python](docs/architecture.md#fundamental-prototype).
 - [x] Expose the analysis through the CLI and test with fixed responses.
-- [ ] Verify a complete live Fundamental CLI run with real provider data.
+- [ ] Verify the revised financial references in a complete live Fundamental baseline run.
 - [x] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
@@ -268,7 +268,8 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 - [x] Return similarity-ranked fragments with source metadata.
 - [x] Link retrieved fragments to Evidence and test attribution with fixed vectors.
 - [x] Implement `search_company_documents` and verify `--fundamental-rag` with mocked model turns and local Qdrant.
-- [ ] Demonstrate live model retrieval and check grounding against cited filing passages.
+- [x] Demonstrate live retrieval and manually check four cited claims in the [pre-refactor AAPL run](docs/evaluation.md#preliminary-aapl-agent-run).
+- [ ] Repeat live RAG analysis and check financial references and passage grounding after the refactor.
 - [ ] Expand retrieval to relevant 10-Q filings.
 - [ ] Evaluate semantic relevance and source attribution on real filing queries.
 - [ ] Test live resistance to document-based prompt injection. Offline checks cover backend permissions and citation scope.

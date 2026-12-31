@@ -19,7 +19,7 @@ The CLI and FastAPI return a shared `AnalysisContext` for eligible US-listed com
 - An unknown listing returns a lookup error. An ambiguous name returns candidate listings so the caller can refine the input with a ticker.
 - A listing that fails eligibility checks returns an instrument issue. After verification, missing, conflicting, stale and unsupported inputs are flagged while supported results remain available.
 
-The [CLI Fundamental prototype](architecture.md#fundamental-prototype) adds claims with deterministic citation and number checks. The full report remains planned. See the [acquisition flow](architecture.md#company-acquisition-workflow) and [verification commands](../README.md#cli-and-api-verification).
+The [CLI Fundamental prototype](architecture.md#fundamental-prototype) resolves model-selected financial facts in Python and checks references on qualitative claims. The full report remains planned. See the [acquisition flow](architecture.md#company-acquisition-workflow) and [verification commands](../README.md#cli-and-api-verification).
 
 ## Target report
 

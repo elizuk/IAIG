@@ -144,19 +144,19 @@ Evidence IDs identify source locations within the run. SEC facts include accessi
 
 ### Fundamental prototype
 
-Both CLI variants pass one context with facts, issues and compact indicators. The baseline allows three `get_financial_indicator` calls for formulas and inputs. Unknown tools and invalid arguments consume the same budget.
+Both CLI variants send a compact view of one snapshot. Financial keys include a run prefix derived from CIK, ticker and acquisition time, a metric and the relevant reporting, comparison or market dates. The model copies keys into `selected_metrics` and claim-level `metric_refs`. The baseline allows three `get_financial_indicator` calls for the latest formula, inputs and limitations. Invalid calls consume the same budget.
 
 `--fundamental-rag` allows five total calls, including two [document searches](../backend/app/tools/document_search.py) of up to three passages each. The model supplies only a question. The backend binds search to the verified cover and selected 10-K from `gather_with_document`. The first search indexes or reuses that filing. Further queries share the same version and duplicates skip embedding. Passages enter as untrusted tool data. The finding retains source locators, version, reuse, call count and limitations without passage text.
 
 Each turn requests strict `FundamentalAnalysis` output alongside tools. With `store=false`, the agent replays all [response items](https://developers.openai.com/api/docs/guides/reasoning/), including encrypted reasoning, before matching tool outputs by call ID. The adapter rejects refusals, incomplete turns and malformed results. Pydantic validates final JSON. Only Python assigns [claim verification](../backend/app/services/claim_verification.py).
 
-- `verified` means every literal figure in a numerical fact matched cited data and all citations contributed. Indicators require the input citations, including EPS and price for P/E.
-- `unverified` covers empty citation lists, malformed or unknown IDs, unsupported figures and surplus numerical citations. The outgoing schema requires at least one well-formed ID per claim. Locally, citation failures affect only that claim. A missing list or invalid structure still rejects the response.
-- `unchecked` covers referenced qualitative facts, interpretations and scenarios that pass reference and applicable number checks. No label establishes semantic correctness.
+Python resolves each distinct selected or cited key against the original objects. Financial facts retain the exact `result`, including available formulas, periods, inputs and evidence. Only the display statement rounds values, using two decimal places, billions for large USD amounts and extra precision for tiny values. Annual P/E includes the dated close, diluted EPS and the split check as supporting metadata.
 
-Only returned passages supply document IDs. Documentary and mixed claims remain `unchecked` after reference and numerical checks. Passage text cannot validate amounts. Skipped, empty, failed or uncited retrieval makes the RAG finding partial and withholds the model summary, as do unsupported claims or no verified facts. Context issues also make findings partial. Retained summaries are labeled unverified.
+- `verified` identifies Python-generated financial facts with available results and sources.
+- `unchecked` identifies model prose with valid references. Python derives financial citations. The model must cite returned passage IDs for documentary facts and premises. Relevance, causality and completeness still require review.
+- `unverified` flags missing, ambiguous, unknown or unavailable references and unexpected figures. Other valid selections survive.
 
-ISO dates must match a session, reporting boundary or filing date on a cited source. Checks preserve signed exact decimals, recognize percentages and skip FY labels. Equal values can coincide. Matching cannot establish metric identity, which date qualifies which amount, general unit compatibility or prose relevance.
+Model statements may contain digits only in fiscal year labels tied to cited inputs. Summaries must be digit-free. This conservative check can flag section numbers and misses numbers written in words. Unsupported claims, numerical summaries, no verified facts or incomplete retrieval make findings partial and suppress the model summary. Snapshot issues also make findings partial. Retained summaries are labeled unverified.
 
 ## Target architecture
 

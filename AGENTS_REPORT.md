@@ -34,12 +34,12 @@ The error messages made diagnosis harder. Exhausted API quota looked like a temp
 
 A later Apple run kept four verified facts but withheld the summary. We checked the annual price-to-earnings ratio ourselves. Dividing the closing price of $339.98 by diluted earnings of $8.98 per share gave about 37.86, just as the model reported. The verifier had read the price date `2026-12-30` as three financial values, `2026`, `-12` and `-30`. A safeguard we had introduced to catch hallucinations had rejected correct information.
 
-Exact numerical checks also made the output awkward to read. Revenue growth appeared as `15.05979656911627951682161471%`. We agreed to keep full precision for calculations and checks. Showing `15.06%` to the user is still planned for the reporting stage.
+We had asked the model to copy exact figures into sentences so the generated code could extract and check them. That gave us awkward results like `15.05979656911627951682161471%` revenue growth. After we fixed the date problem, [another live run](docs/evaluation.md#preliminary-aapl-agent-run) raised two more questions. In offline replays, the verifier treated the multiplier in a margin formula as a reported amount and rejected a correct P/E when we included the stock-split check as evidence.
 
 ## Human corrections and limits
 
 We tested the proposed search with [ten questions about Apple’s annual report](docs/evaluation.md#preliminary-aapl-retrieval-experiment). Sometimes a better passage ranked second. A result about competition sounded relevant, but we couldn’t see any competitor names in the excerpts. Even questions about manufacturing electric vehicles and colonizing Mars returned matches. We still need to evaluate how well the agent selects evidence and whether it declines to answer when the passages are insufficient.
 
-In the Apple validation cases, we identified the problems and decided what behaviour we wanted. Codex implemented the corrections at our request. The application now keeps supported claims and flags uncited facts separately. It checks dates against cited sources before checking financial amounts. Regression tests cover the original P/E statement and incorrect dates. We haven’t confirmed the date fix in a subsequent live run.
+We asked Codex to keep supported facts when another claim lacked evidence. We also decided that adding a new parsing exception for every example would be hard to maintain. Python already had the values and their sources. We asked Codex to use those directly and let the model choose what mattered and explain why. We can now show `15.06%` while keeping the exact value. We still need to try this version live.
 
 We found it easier to review a proposal when we could compare it with a specific requirement or a figure in a filing. We used those comparisons to decide which changes to accept, which to send back for revision and which ideas to leave out of the project.

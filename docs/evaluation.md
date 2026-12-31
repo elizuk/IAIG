@@ -20,7 +20,7 @@ Plan one record per case and variant. Use null for unassessed fields and preserv
 | `risk` | `LOW`, `MODERATE`, `HIGH` or `UNKNOWN` |
 | `attractiveness` | `FAVORABLE`, `WATCHLIST`, `UNFAVORABLE` or `INSUFFICIENT_DATA` |
 | `confidence` | `LOW`, `MODERATE` or `HIGH` for evidence quality, separate from investment risk |
-| `claims` | Statements with `kind`, `evidence_ids` and `verification` |
+| `claims` | Statements with kind, metric references, evidence IDs, verification and exact financial results where applicable |
 | `unsupported_claims` | Claims flagged for missing support after checking citations and meaning |
 | `sources` | Evidence ids, filing references or URLs cited by the run |
 | `limitations` | Missing data, withheld conclusions and known method limits |
@@ -36,6 +36,12 @@ We used live OpenAI embeddings to index 48 chunks from [Apple’s FY2026 10-K](h
 The most relevant excerpt sometimes ranked second. A competitor-related passage scored 0.6075 in cosine similarity, but the inspected text showed no competitor names. Questions about manufacturing electric vehicles and colonizing Mars returned matches scoring 0.4123 and 0.3068 respectively, without supporting answers in the excerpts.
 
 This was a preliminary retrieval check on one filing. It provides no basis for a universal similarity threshold. Formal comparison of the four variants and evaluation of when the agent withholds an answer remain open.
+
+## Preliminary AAPL agent run
+
+Before the financial reference refactor, one live `gpt-6-luna` run used two model calls, three financial tool calls and two document searches. It reused the index and returned six passages, five unique. We manually compared four document-based claims with their cited passages and found a reasonable basis for all four.
+
+The previous verifier labeled three claims verified, five unchecked and two unverified overall. The run used 15,992 input tokens and 3,640 output tokens and took approximately 24.78 seconds end to end. This single observation is separate from the formal comparison. The revised contract still needs live testing.
 
 ## First reference cases
 
