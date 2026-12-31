@@ -13,7 +13,7 @@ from app.models.schemas import (
     AnalysisContext,
     AnalysisRequest,
     AnnualPE,
-    Claim,
+    ClaimStatement,
     ClosingPrice,
     CompanyIdentity,
     CompanyListing,
@@ -22,8 +22,10 @@ from app.models.schemas import (
     FinancialFact,
     FinancialIndicator,
     FundamentalAnalysis,
+    SplitCheck,
 )
-from app.services.claim_verification import verify_claims
+from app.services.claim_verification import format_value, metric_lookup
+from app.services.financial_calculator import calculate_cash_flow, calculate_historical_performance
 from app.services.llm_provider import (
     OpenAILLMProvider,
     ChatMessage,
@@ -135,7 +137,7 @@ def _context(*, issues: list[DataIssue] | None = None) -> AnalysisContext:
 
 
 def test_missing_context_does_not_call_the_model():
-    provider = _FakeProvider(FundamentalAnalysis(summary="unused", claims=[]))
+    provider = _FakeProvider(FundamentalAnalysis(summary="unused", selected_metrics=[], claims=[]))
     finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL"))
 
     assert finding.status == "insufficient_data"
@@ -158,13 +160,8 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     provider = _FakeProvider(
         FundamentalAnalysis(
             summary="Revenue is available. Net income is missing.",
-            claims=[
-                Claim(
-                    statement="FY2026 revenue was 100 USD.",
-                    kind="fact",
-                    evidence_ids=[evidence_id],
-                )
-            ],
+            selected_metrics=[next(iter(metric_lookup(context)))],
+            claims=[],
         )
     )
 
@@ -177,7 +174,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v5"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v6"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -191,7 +188,7 @@ def test_invalid_tool_arguments_are_rejected_before_lookup():
 def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
     context = _context()
     indicator = context.performance[0]
-    ids = [fact.evidence.evidence_id for fact in indicator.inputs]
+    ref = next(k for k, v in metric_lookup(context).items() if v is indicator)
     output = [
         {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "private"},
         {
@@ -211,6 +208,7 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
         assert json["store"] is False and json["tools"]
         items = json["input"]
         assert indicator.formula not in items[1]["content"]
+        assert ref in items[1]["content"] and "ev_" not in items[1]["content"]
         if len(items) == 2:
             payload = {"output": output}
         else:
@@ -223,7 +221,8 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
             payload = {
                 "output_text": FundamentalAnalysis(
                     summary="Margin available.",
-                    claims=[Claim(statement="Margin was 20%.", kind="fact", evidence_ids=ids)],
+                    selected_metrics=[ref],
+                    claims=[],
                 ).model_dump_json()
             }
         return httpx.Response(200, json=payload, request=httpx.Request("POST", url))
@@ -234,6 +233,8 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
             AnalysisRequest(subject="AAPL", context=context)
         )
     assert finding.claims[0].verification == "verified"
+    assert finding.claims[0].result == indicator
+    assert finding.claims[0].evidence_ids == [f.evidence.evidence_id for f in indicator.inputs]
     assert "private" not in caplog.text
 
 
@@ -248,7 +249,7 @@ def test_agent_stops_after_the_tool_call_limit(batch_size, caplog):
         for index in range(4)
     ]
     provider = _FakeProvider(
-        FundamentalAnalysis(summary="unused", claims=[]),
+        FundamentalAnalysis(summary="unused", selected_metrics=[], claims=[]),
         turns=[LLMTurn(tool_calls=calls[i : i + batch_size]) for i in range(0, 4, batch_size)],
     )
     with caplog.at_level("INFO"), pytest.raises(LLMUnavailable) as error:
@@ -257,195 +258,208 @@ def test_agent_stops_after_the_tool_call_limit(batch_size, caplog):
     assert caplog.text.count("Financial tool executed") == (3 if batch_size == 1 else 0)
 
 
+def _run(context, selected, claims=(), summary="Review the supplied financial results."):
+    analysis = FundamentalAnalysis(summary=summary, selected_metrics=selected, claims=list(claims))
+    return FundamentalAgent(_FakeProvider(analysis)).run(
+        AnalysisRequest(subject="AAPL", context=context)
+    )
+
+
+def _prose(ref, text="Profitability may be under pressure.", kind="interpretation", ids=()):
+    return ClaimStatement(kind=kind, statement=text, metric_refs=[ref], evidence_ids=list(ids))
+
+
 def test_uncited_ninth_fact_preserves_supported_claims(monkeypatch):
     context = _context()
-    revenue, income = [item.evidence.evidence_id for item in context.financial_facts]
-    claims = [
-        {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": [revenue]},
-        {"kind": "fact", "statement": "Net income was 20 USD.", "evidence_ids": [income]},
-        {"kind": "fact", "statement": "Net margin was 20%.", "evidence_ids": [income, revenue]},
-        *[
-            {
-                "kind": "interpretation",
-                "statement": f"Operating context {label}.",
-                "evidence_ids": [revenue],
-            }
-            for label in "ABCDE"
+    selected = list(metric_lookup(context))
+    analysis = FundamentalAnalysis(
+        summary="Unsupported conclusion.",
+        selected_metrics=selected,
+        claims=[
+            *[_prose(selected[0], f"Operating context {label}.") for label in "ABCDE"],
+            ClaimStatement(kind="fact", statement="Unsupported.", metric_refs=[], evidence_ids=[]),
         ],
-        {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": []},
-    ]
-    output = json.dumps({"summary": "Unsupported conclusion.", "claims": claims})
+    )
     calls = []
 
     def post(url, **kwargs):
         calls.append(kwargs["json"])
-        return httpx.Response(200, json={"output_text": output}, request=httpx.Request("POST", url))
+        return httpx.Response(
+            200,
+            json={"output_text": analysis.model_dump_json()},
+            request=httpx.Request("POST", url),
+        )
 
     monkeypatch.setattr(httpx, "post", post)
     agent = FundamentalAgent(OpenAILLMProvider(api_key="fixture", model="gpt-6-luna"))
     finding = agent.run(AnalysisRequest(subject="AAPL", context=context))
     assert len(calls) == 1
     assert finding.status == "partial" and "Unsupported conclusion" not in finding.summary
-    assert [claim.verification for claim in finding.claims] == [
-        "verified",
-        "verified",
-        "verified",
-        *(["unchecked"] * 5),
-        "unverified",
-    ]
+    assert [claim.verification for claim in finding.claims] == ["verified"] * 3 + [
+        "unchecked"
+    ] * 5 + ["unverified"]
     assert finding.claims[8].kind == "fact" and finding.claims[8].evidence_ids == []
     assert type(finding).model_validate_json(finding.model_dump_json()) == finding
     schema = calls[0]["text"]["format"]["schema"]
-    citations = schema["$defs"]["ClaimStatement"]["properties"]["evidence_ids"]
-    assert citations["minItems"] == 1
-    assert citations["items"]["pattern"] == "^ev_[0-9a-f]{16}$"
+    assert "selected_metrics" in schema["required"]
+    statement = schema["$defs"]["ClaimStatement"]
+    assert set(statement["required"]) == {"kind", "statement", "metric_refs", "evidence_ids"}
+    assert "result" not in str(schema) and not statement["additionalProperties"]
+    citations = statement["properties"]["evidence_ids"]
+    assert "minItems" not in citations and citations["items"]["pattern"] == "^ev_[0-9a-f]{16}$"
+
+
+@pytest.mark.parametrize(
+    "invalid", [{"result": {"value": "999"}}, {"metric_refs": None}, {"verification": "verified"}]
+)
+def test_model_cannot_supply_financial_results_or_override_verification(monkeypatch, invalid):
+    context = _context()
+    ref = next(iter(metric_lookup(context)))
+    output = {
+        "summary": "Sales.",
+        "selected_metrics": [ref],
+        "claims": [{**_prose(ref).model_dump(), **invalid}],
+    }
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, **kw: httpx.Response(
+            200, json={"output_text": json.dumps(output)}, request=httpx.Request("POST", url)
+        ),
+    )
+    agent = FundamentalAgent(OpenAILLMProvider(api_key="fixture"))
+    with pytest.raises(LLMUnavailable) as error:
+        agent.run(AnalysisRequest(subject="AAPL", context=context))
+    assert error.value.code == "invalid_structured_output"
+
+
+def test_negative_income_round_trips_without_rounding_the_source():
+    context = _context()
+    context.performance = []
+    income = context.financial_facts[1]
+    income.value = Decimal("-42123.4567")
+    key = next(k for k, item in metric_lookup(context).items() if item is income)
+    finding = _run(context, [key])
+    (fact,) = type(finding).model_validate_json(finding.model_dump_json()).claims
+    assert fact.verification == "verified" and "-42,123.46 USD" in fact.statement
+    assert fact.result.value == income.value
+    assert fact.evidence_ids == [income.evidence.evidence_id]
+
+
+def test_current_and_historical_results_have_distinct_sources_and_comparison_dates():
+    context = _context()
+    current = context.financial_facts[0]
+    prior = current.model_copy(
+        update={
+            "fiscal_year": 2025,
+            "period_start": date(2024, 9, 29),
+            "period_end": date(2025, 9, 27),
+            "value": Decimal("80"),
+            "evidence": _evidence().model_copy(update={"accession_number": "0000320193-25-000001"}),
+        }
+    )
+    context.historical_facts[prior.period_end] = [prior]
+    context.performance = calculate_historical_performance(
+        {current.period_end: (context.financial_facts, []), prior.period_end: ([prior], [])}
+    )
+    metrics = metric_lookup(context)
+    now, old = [key for key, item in metrics.items() if item.metric == "revenue"]
+    growth = next(key for key, item in metrics.items() if item.metric == "revenue_growth_yoy")
+    finding = _run(
+        context,
+        [old, now, old, growth],
+        [
+            _prose(growth, "FY2026 revenue increased compared with FY2025."),
+            _prose(now, "Demand could weaken.", "scenario"),
+        ],
+    )
+    assert finding.status == "complete" and "not independently verified" in finding.summary
+    previous, latest, comparison, trend, scenario = finding.claims
+    assert previous.result is prior and latest.result is current
+    assert previous.evidence_ids != latest.evidence_ids
+    assert comparison.result.comparison_period_end == prior.period_end
+    assert comparison.result.value == Decimal("25")
+    assert (
+        trend.evidence_ids == comparison.evidence_ids == latest.evidence_ids + previous.evidence_ids
+    )
+    assert trend.verification == scenario.verification == "unchecked"
+
+
+def test_conflicting_input_excludes_its_indicator_but_preserves_other_facts():
+    context = _context()
+    revenue, income, margin = metric_lookup(context)
+    context.financial_facts.append(
+        context.financial_facts[0].model_copy(update={"value": Decimal("99")})
+    )
+    assert list(metric_lookup(context)) == [income]
+    assert _run(context, [revenue, margin, income]).status == "partial"
+
+
+def test_unknown_unavailable_and_foreign_selections_are_partial():
+    context = _context()
+    revenue, income, margin = metric_lookup(context)
+    other = context.model_copy(deep=True)
+    other.company.cik = "0000000001"
+    foreign = next(iter(metric_lookup(other)))
+    context.performance[0].status = "unavailable"
+    context.performance[0].value = None
+    context.performance[0].reason = "Conflicting revenue."
+    finding = _run(
+        context,
+        [income, margin, foreign, revenue.replace("2026", "2024"), "missing"],
+        [_prose(foreign)],
+    )
+    assert finding.status == "partial"
+    assert finding.claims[0].verification == "verified"
+    assert finding.claims[1].result.reason == "Conflicting revenue."
+    assert all(c.verification == "unverified" for c in finding.claims[1:])
+    assert all(c.result is None for c in finding.claims[2:])
 
 
 @pytest.mark.parametrize("ids", [[], ["ev_" + "f" * 16], ["invented"]])
 def test_no_supported_facts_withholds_summary(ids):
+    claim = ClaimStatement(
+        kind="fact", statement="Strong demand.", metric_refs=[], evidence_ids=ids
+    )
+    finding = _run(_context(), [], [claim])
+    assert finding.status == "partial" and "no supported financial result" in finding.summary
+    assert finding.claims[0].verification == "unverified" and finding.claims[0].evidence_ids == ids
+    assert _run(_context(), []).status == "partial"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Revenue 100 USD.",
+        "Growth 2026.",
+        "Margin 20%.",
+        "Ratio -3.2.",
+        "As of 2026-12-30.",
+        "FY2025 sales rose.",
+        "Margin times 100.",
+    ],
+)
+def test_prose_cannot_supply_numbers_even_with_a_valid_selection(text):
     context = _context()
-    source = context.financial_facts[0].evidence.evidence_id
-    analysis = FundamentalAnalysis.model_validate(
-        {
-            "summary": "Unsupported conclusion",
-            "claims": [
-                {"kind": "fact", "statement": "Revenue was 100 USD.", "evidence_ids": ids},
-                {
-                    "kind": "interpretation",
-                    "statement": "Demand looks resilient.",
-                    "evidence_ids": [source],
-                },
-                {
-                    "kind": "scenario",
-                    "statement": "Demand could decline.",
-                    "evidence_ids": [source],
-                },
-            ],
-        }
-    )
-    finding = FundamentalAgent(_FakeProvider(analysis)).run(
-        AnalysisRequest(subject="AAPL", context=context)
-    )
-    assert finding.status == "partial" and "no factual claim" in finding.summary
-    assert [c.verification for c in finding.claims] == ["unverified", "unchecked", "unchecked"]
-    assert finding.claims[0].evidence_ids == ids
-
-
-def test_unsupported_numerical_claim_is_marked_unverified():
-    context = _context()
-    evidence_id = context.financial_facts[0].evidence.evidence_id
-    provider = _FakeProvider(
-        FundamentalAnalysis(
-            summary="The model stated an unsupported revenue figure.",
-            claims=[
-                Claim(
-                    statement="FY2026 revenue was 999 USD.",
-                    kind="fact",
-                    evidence_ids=[evidence_id],
-                )
-            ],
-        )
-    )
-
-    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
-
-    assert finding.claims[0].verification == "unverified"
+    ref = next(iter(metric_lookup(context)))
+    finding = _run(context, [], [_prose(ref, text)])
     assert finding.status == "partial"
+    assert [c.verification for c in finding.claims] == ["verified", "unverified"]
+    assert finding.claims[0].result.value == Decimal("100")
 
 
-def test_complete_data_returns_a_complete_verified_finding():
+def test_summary_and_model_supplied_financial_ids_cannot_bypass_checks():
     context = _context()
-    evidence_id = context.financial_facts[0].evidence.evidence_id
-    provider = _FakeProvider(
-        FundamentalAnalysis(
-            summary="FY2026 revenue and the calculated margin are available.",
-            claims=[
-                Claim(
-                    statement="FY2026 revenue was 100 USD.",
-                    kind="fact",
-                    evidence_ids=[evidence_id],
-                ),
-                Claim(
-                    statement="The supplied net profit margin is 20%.",
-                    kind="fact",
-                    evidence_ids=[
-                        item.evidence.evidence_id for item in context.performance[0].inputs
-                    ],
-                ),
-            ],
-        )
-    )
-
-    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
-
-    assert finding.status == "complete"
-    assert "not independently verified" in finding.summary
-    assert [claim.verification for claim in finding.claims] == ["verified", "verified"]
-    assert "100" in provider.messages[1].content
-    assert "net_profit_margin" in provider.messages[1].content
-
-
-def test_incomplete_data_keeps_supported_claims_and_marks_partial():
-    context = _context(
-        issues=[
-            DataIssue(
-                component="financials",
-                code="missing_fact",
-                message="Net income is missing.",
-                metric="net_income",
-            )
-        ]
-    )
-    context.performance.append(
-        FinancialIndicator(
-            metric="operating_margin",
-            value=None,
-            unit="%",
-            period_end=date(2026, 9, 26),
-            formula="Operating income * 100 / revenue",
-            inputs=[],
-            status="unavailable",
-            reason="Operating income is missing.",
-        )
-    )
-    evidence_id = context.financial_facts[0].evidence.evidence_id
-    provider = _FakeProvider(
-        FundamentalAnalysis(
-            summary="Revenue is available. Net income and operating margin are missing.",
-            claims=[
-                Claim(
-                    statement="FY2026 revenue was 100 USD.",
-                    kind="fact",
-                    evidence_ids=[evidence_id],
-                ),
-                Claim(
-                    statement="Operating margin cannot be assessed from the supplied data.",
-                    kind="interpretation",
-                ),
-            ],
-        )
-    )
-
-    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
-    user_message = provider.messages[1].content
-
-    assert finding.status == "partial"
-    assert finding.claims[0].verification == "verified"
+    ref = next(iter(metric_lookup(context)))
+    wrong = context.financial_facts[1].evidence.evidence_id
+    finding = _run(context, [ref], summary="Sales grew 999%.")
+    assert finding.status == "partial" and "999" not in finding.summary
+    finding = _run(context, [ref], [_prose(ref, ids=[wrong])])
     assert finding.claims[1].verification == "unverified"
-    assert "Net income is missing." in user_message
-    assert "Operating income is missing." in user_message
-    assert "operating_margin" in user_message
+    assert wrong not in finding.claims[0].evidence_ids
 
 
-@pytest.mark.parametrize("kind", ["fact", "scenario", "interpretation"])
-def test_valid_references_alone_do_not_verify_prose(kind):
-    context = _context()
-    source = context.financial_facts[0].evidence.evidence_id
-    claim = Claim(statement="Growth is strong.", kind=kind, evidence_ids=[source])
-    assert verify_claims(context, [claim])[0].verification == "unchecked"
-
-
-def test_aapl_annual_pe_with_session_date_and_exact_inputs():
+def test_aapl_annual_pe_uses_exact_inputs_and_supporting_split_check():
     context = _context()
     price = ClosingPrice(
         ticker="AAPL",
@@ -473,65 +487,65 @@ def test_aapl_annual_pe_with_session_date_and_exact_inputs():
         period_start=eps.period_start,
         period_end=eps.period_end,
     )
-    statement = (
-        "Apple's annual P/E was 37.85968819599109131403118040, calculated using the "
-        "unadjusted closing price of 339.98 USD on 2026-12-30 and diluted EPS of "
-        "8.98 USD/shares for FY 2026."
+    pe = context.annual_pe
+    pe.split_check = SplitCheck(
+        ticker="AAPL",
+        start=eps.period_end,
+        end=price.session_date,
+        unchanged=True,
+        evidence=Evidence(source="Massive", url="https://example.com/splits"),
     )
-    ids = [price.evidence.evidence_id, eps.evidence.evidence_id]
-    for old, new, expected in [
-        ("2026-12-30", "2026-12-30", "verified"),
-        ("2026-12-30", "2026-12-29", "unverified"),
-        ("2026-12-30", "2026-02-30", "unverified"),
-        ("339.98", "339.99", "unverified"),
-        ("118040", "118041", "unverified"),
-    ]:
-        claim = Claim(statement=statement.replace(old, new), kind="fact", evidence_ids=ids)
-        assert verify_claims(context, [claim])[0].verification == expected
-
-    unrelated = Claim(
-        statement="Diluted EPS was 8.98 USD/shares on 2026-12-30.",
-        kind="fact",
-        evidence_ids=[eps.evidence.evidence_id],
-    )
-    assert verify_claims(context, [unrelated])[0].verification == "unverified"
+    key = next(k for k, v in metric_lookup(context).items() if v is pe)
+    assert "2026-12-30" in key
+    finding = _run(context, [key])
+    fact = finding.claims[0]
+    assert fact.verification == "verified" and fact.result is pe
+    assert fact.result.value == Decimal("37.85968819599109131403118040")
+    assert "37.86" in fact.statement and "2026-12-30" in fact.statement
+    assert fact.evidence_ids == [x.evidence.evidence_id for x in (eps, price, pe.split_check)]
+    assert type(finding).model_validate_json(finding.model_dump_json()) == finding
+    pe.split_check.end = date(2026, 12, 29)
+    assert _run(context, [key]).claims[0].verification == "unverified"
 
 
-def test_negative_values_and_dates_require_the_cited_source():
+def test_fcf_margin_keeps_formula_constant_separate_from_evidence():
     context = _context()
-    income = context.financial_facts[1]
-    income.value = Decimal("-42")
-    for value, expected in [("-42", "verified"), ("42", "unverified"), ("-41", "unverified")]:
-        claim = Claim(
-            statement=f"Income was {value} USD through 2026-09-26.",
-            kind="fact",
-            evidence_ids=[income.evidence.evidence_id],
+    context.performance = []
+    context.financial_facts = [
+        context.financial_facts[0].model_copy(
+            update={
+                "metric": metric,
+                "value": Decimal(value),
+                "evidence": _evidence().model_copy(update={"locator": metric}),
+            }
         )
-        assert verify_claims(context, [claim])[0].verification == expected
+        for metric, value in [
+            ("operating_cash_flow", 146056000000),
+            ("capital_expenditure", 10000000000),
+            ("revenue", 478834000000),
+        ]
+    ]
+    context.cash_flow = calculate_cash_flow(context.financial_facts, date(2026, 9, 26))
+    refs = [k for k, v in metric_lookup(context).items() if v in context.cash_flow]
+    finding = _run(context, refs)
+    amount, margin = finding.claims
+    assert finding.status == "complete" and amount.result.value == Decimal("136056000000")
+    assert margin.result.value == Decimal("28.41402239607045447900525025")
+    assert "28.41%" in margin.statement and "* 100" in margin.result.formula
+    assert margin.evidence_ids == [f.evidence.evidence_id for f in context.financial_facts]
 
 
-def test_numbers_require_their_own_sources_and_all_indicator_inputs():
-    context = _context()
-    margin = context.performance[0]
-    income, revenue = [item.evidence.evidence_id for item in margin.inputs]
-    margin.inputs[0].value = Decimal("40")
-    margin.inputs[1].value = Decimal("200")
-
-    def check(text, ids):
-        claim = Claim(statement=text, kind="fact", evidence_ids=ids)
-        return verify_claims(context, [claim])[0].verification
-
-    assert check("Margin 200%", [revenue]) == "unverified"
-    assert check("Revenue 200", [income]) == "unverified"
-    assert check("Revenue 200", [income, revenue]) == "unverified"
-    assert check("Revenue 200", ["ev_" + "f" * 16]) == "unverified"
-    assert check("Revenue 2026 USD", [revenue]) == "unverified"
-    assert check("Revenue 200 million", [revenue]) == "unverified"
-    assert check("Margin 20%", [revenue]) == "unverified"
-    assert check("Margin 20%", [revenue, income]) == "verified"
-    assert check("Margin 20% and 99%", [revenue, income]) == "unverified"
-    margin.inputs = []
-    assert check("Margin 20%", [revenue]) == "unverified"
+@pytest.mark.parametrize(
+    "value,unit,display",
+    [
+        ("15.05979656911627951682161471", "%", "15.06%"),
+        ("-478834000000", "USD", "-478.83 billion USD"),
+        ("-0.00001", "USD/shares", "-0.00001 USD/shares"),
+        ("-37.85968819599109131403118040", "ratio", "-37.86"),
+    ],
+)
+def test_display_only_rounding(value, unit, display):
+    assert format_value(Decimal(value), unit) == display
 
 
 def test_tool_rejects_unknown_names_and_extra_fields_without_logging_values(caplog):

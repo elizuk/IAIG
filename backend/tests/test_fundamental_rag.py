@@ -12,6 +12,7 @@ from app.models.schemas import AnalysisRequest, FundamentalAnalysis
 from app.rag.embeddings import EmbeddingError
 from app.rag.ingestion import IndexingError, ingest_document
 from app.rag.retriever import QdrantRetriever, RetrievalError
+from app.services.claim_verification import metric_lookup
 from app.services.llm_provider import LLMTurn, OpenAILLMProvider, ToolCall
 from app.tools import document_search as docs
 from tests.test_company_snapshot import APPLE_FILING, FIXTURES, snapshot_api as snapshot_api
@@ -84,7 +85,9 @@ def test_rag_cli_from_snapshot_to_cited_finding(
             assert json.loads(items[-1]["output"]) == {"error": "unknown_tool"}
             indicator = json.loads(items[4]["output"])
             revenue = next(i for i in indicator["inputs"] if i["metric"] == "revenue")
-            source = revenue["evidence"]["evidence_id"]
+            assert revenue["value"] == "391035000000"
+            metrics = json.loads(items[1]["content"].split("AnalysisContext:\n")[1])["metrics"]
+            ref = next(k for k in metrics if ":revenue:2024-09-28" in k)
             result = json.loads(items[5]["output"])
             assert result["filing"]["cik"] == "0000320193"
             assert len(result["passages"]) == 3 and "vector" not in result
@@ -92,20 +95,25 @@ def test_rag_cli_from_snapshot_to_cited_finding(
             assert "Supply disruptions" in risk["text"]
             doc = risk["evidence_id"]
             claims = [
-                ("Revenue was 391035000000 USD.", [source]),
-                ("Production depends on supply.", [doc]),
-                ("Supply could affect revenue of 391035000000 USD.", [doc, source]),
-                ("Profit was 777 USD.", [doc]),
-                ("Guaranteed growth.", ["ev_" + "f" * 16]),
-                ("Profit was 777 USD.", [doc, source]),
+                ("Production depends on supply.", [doc], []),
+                ("Supply could affect revenue.", [doc], [ref]),
+                ("Profit was 777 USD.", [doc], []),
+                ("Guaranteed growth.", ["ev_" + "f" * 16], []),
+                ("Profit was 777 USD.", [doc], [ref]),
             ]
             payload = {
                 "output_text": json.dumps(
                     {
                         "summary": "Fabricated profits.",
+                        "selected_metrics": [ref],
                         "claims": [
-                            {"kind": "fact", "statement": text, "evidence_ids": ids}
-                            for text, ids in claims
+                            {
+                                "kind": "interpretation" if refs else "fact",
+                                "statement": text,
+                                "evidence_ids": ids,
+                                "metric_refs": refs,
+                            }
+                            for text, ids, refs in claims
                         ],
                     }
                 )
@@ -127,6 +135,10 @@ def test_rag_cli_from_snapshot_to_cited_finding(
             "unverified",
             "unverified",
         ]
+        assert finding["claims"][0]["result"]["value"] == "391035000000"
+        assert set(finding["claims"][2]["evidence_ids"]) == set(
+            finding["claims"][0]["evidence_ids"] + finding["claims"][1]["evidence_ids"]
+        )
         report = finding["retrieval"]
         assert report["calls"] == 1 and report["index_reused"] is reused
         risk = report["sources"][0]
@@ -151,11 +163,7 @@ def selected(snapshot_api):
 
 def run(selected, queries, extra_claims=()):
     context, document = selected
-    claim = {
-        "statement": "Close 352.27 USD.",
-        "kind": "fact",
-        "evidence_ids": [context.closing_price.evidence.evidence_id],
-    }
+    ref = next(k for k, v in metric_lookup(context).items() if v is context.closing_price)
     calls = [
         ToolCall(
             call_id=str(i), name="search_company_documents", arguments=json.dumps({"query": q})
@@ -163,13 +171,15 @@ def run(selected, queries, extra_claims=()):
         for i, q in enumerate(queries)
     ]
     provider = _FakeProvider(
-        FundamentalAnalysis(summary="Close available.", claims=[claim, *extra_claims]),
+        FundamentalAnalysis(
+            summary="Close available.", selected_metrics=[ref], claims=list(extra_claims)
+        ),
         [LLMTurn(tool_calls=calls)] if calls else [],
     )
     finding = fundamental_agent.FundamentalAgent(provider).run(
         AnalysisRequest(subject="AAPL", context=context), rag=True, document=document
     )
-    assert provider.prompt_revision.endswith("+fundamental_rag@v1")
+    assert provider.prompt_revision.endswith("+fundamental_rag@v2")
     return finding
 
 
@@ -179,6 +189,7 @@ def test_document_ids_are_scoped_to_results_in_one_run(selected, local_index):
         "statement": "Production is exposed to supply disruptions.",
         "kind": "interpretation",
         "evidence_ids": [source.evidence_id],
+        "metric_refs": [],
     }
     without_search = run(selected, [], [claim])
     assert without_search.claims[1].verification == "unverified"

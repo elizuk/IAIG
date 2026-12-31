@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
-from app.models.schemas import AnalysisContext, ClaimStatement
-from app.services.claim_verification import verify_claims
+from app.models.schemas import AnalysisContext, FundamentalAnalysis
+from app.services.claim_verification import metric_lookup, verify_claims
 from app.services.company_snapshot import freshness_issues
 from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
@@ -302,15 +302,18 @@ def test_annual_pe_claim_needs_eps_and_price(valuation):
     pe = context.annual_pe
     eps = pe.inputs[0].evidence.evidence_id
     price = pe.price.evidence.evidence_id
-    claims = [
-        ClaimStatement(statement=f"Annual P/E was {pe.value}.", kind="fact", evidence_ids=ids)
-        for ids in ([eps], [price], [eps, price])
-    ]
-    assert [claim.verification for claim in verify_claims(context, claims)] == [
-        "unverified",
-        "unverified",
-        "verified",
-    ]
+    metrics = metric_lookup(context)
+    ref = next(k for k, v in metrics.items() if v is pe)
+    analysis = FundamentalAnalysis(summary="Valuation.", selected_metrics=[ref], claims=[])
+    (fact,) = verify_claims(metrics, analysis)
+    assert fact.verification == "verified" and fact.result is pe
+    assert fact.evidence_ids == [eps, price, pe.split_check.evidence.evidence_id]
+    evidence = pe.price.evidence
+    pe.price.evidence = None
+    assert verify_claims(metrics, analysis)[0].verification == "unverified"
+    pe.price.evidence = evidence
+    pe.inputs = []
+    assert verify_claims(metrics, analysis)[0].verification == "unverified"
 
 
 def test_annual_pe_cli(valuation, capsys):

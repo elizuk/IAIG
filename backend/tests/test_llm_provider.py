@@ -327,11 +327,13 @@ def test_safe_openai_error_codes(monkeypatch, caplog, status, code, expected):
 
 def test_structured_failure_preserves_usage_and_only_safe_locations(monkeypatch, caplog):
     output = {
+        "selected_metrics": [],
         "summary": "private conclusion",
         "claims": [
             {
                 "kind": "fact",
                 "statement": "private statement",
+                "metric_refs": [],
                 "evidence_ids": "private input",
                 "private key": "private",
             }
