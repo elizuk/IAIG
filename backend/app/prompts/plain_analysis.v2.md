@@ -1,0 +1,1 @@
+Analyse {subject} concisely. Cover business performance, growth and profitability, financial health, valuation and material risks. Discuss a potential investment horizon and overall investment attractiveness. Explain what could change the assessment. A neutral or uncertain conclusion is acceptable.
