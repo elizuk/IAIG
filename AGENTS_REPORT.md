@@ -46,4 +46,8 @@ In our [next Apple test](docs/evaluation.md#preliminary-aapl-reliability-check),
 
 When we [repeated the test](docs/evaluation.md#second-aapl-reliability-check), the searches ran. We checked the cited passages and found that the verifier had rejected a correct fiscal year because it only looked for years in financial metrics. Reading the filing helped us see where the safeguard itself needed correcting.
 
-For the [comparative experiment](docs/evaluation.md), we asked Codex to keep the agents frozen and leave evidence judgments to human reviewers. Codex added a runner and tested all 36 attempts with fixed responses, including separate checks for failures and interrupted exports. All 407 backend tests passed, along with Ruff and Compose configuration checks. The live comparison and human assessment remain open.
+For the [comparative experiment](docs/evaluation.md), we asked Codex to keep the agents frozen and leave evidence judgments to human reviewers. Codex added a runner and tested all 36 attempts with fixed responses, including separate checks for failures and interrupted exports. All 407 backend tests passed, along with Ruff and Compose configuration checks.
+
+When we read the live results, we found 60 unresolved financial references. Our tests could copy long identifiers with dates and internal details, but the model sometimes returned just the metric name. We decided to give it short labels and let Python look up the original references.
+
+All twelve plain answers refused to assess the company. We reread both prompts and realised we had required evidence while sending only a ticker. We gave the baseline its own prompts so it can use what it knows and explain where it is uncertain.

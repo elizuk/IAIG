@@ -459,6 +459,11 @@ Evaluate the analytical quality and prepare the project for delivery.
 ### Phase 10.2 – Comparative Evaluation
 
 - [x] Implement the [three-variant runner](docs/evaluation.md#running-the-experiment) and verify 36 attempts offline.
+- [x] Complete and retain all 36 attempts from [Experiment 1](docs/evaluation.md#experiment-1--initial-comparative-evaluation), including refusals and blocked runs.
+- [x] Separate the plain prompts, constrain financial aliases, require the first eligible search and correct shared-symbol debt handling. Verify offline and repeat the four-company data preflight.
+- [ ] Confirm the revised prompts, alias resolution and first search live with one AAPL trial per variant.
+- [ ] Run Experiment 2 with 36 new attempts and compare failures, usage and latency.
+- [ ] Manually evaluate semantic quality, relevance, citation support and abstentions across variants.
 - [ ] Evaluate the plain LLM baseline.
 - [ ] Evaluate the single-agent workflow without RAG.
 - [ ] Evaluate the single-agent workflow with RAG.

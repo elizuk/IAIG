@@ -1,13 +1,13 @@
 # Evaluation
 
-## Comparative experiment (pending)
+## Comparative experiment
 
 Does deterministic financial data and tool access improve reliability? Does retrieval add useful business context and company-specific risks? Compare usability across repetitions, failure modes, latency, tokens and estimated cost.
 
 Use Apple (AAPL), NVIDIA (NVDA), Microsoft (MSFT) and Alphabet Class A (GOOGL). Three repetitions of three variants per company give 36 attempts. This small exploratory sample of large technology companies cannot establish market-wide performance.
 
-- `plain` receives only the ticker as case information. Comparing it with `single_agent` measures the complete approaches, including unequal access to data. It cannot isolate the effect of tools.
-- `single_agent` and `single_agent_rag` share one snapshot and selected filing per company. Only the RAG configuration can search that filing. Compare these two to assess the incremental effect of enabling RAG. Actual search use varies.
+- For Experiment 2, `plain_system@v1+plain_analysis@v2` asks the same configured model to use internal knowledge with only the ticker, without a snapshot, tools, web access or retrieval. It requests a qualitative assessment with uncertainty and selective abstention. Comparing it with `single_agent` measures the complete approaches, including unequal access to data. It cannot isolate the effect of tools.
+- `single_agent` and `single_agent_rag` share one snapshot and selected filing per company. Both now use short financial aliases. Only RAG can search the filing. Experiment 2 requires an initial model-generated search when eligible and allows a second. These changes prevent a direct like-for-like comparison with Experiment 1.
 - Each attempt starts a fresh conversation with the configured model and independent copies of applicable inputs. Order rotates each repetition. Qdrant may reuse an existing index. Record the code revision alongside results since a new invocation reacquires data. `multi_agent_rag` is reserved for later.
 
 ### Running the experiment
@@ -42,7 +42,36 @@ Separate technical success from analytical usefulness. A partial finding may cor
 
 Review each answer against the [UC1 criteria](uc1.md#evaluation), including plain figures against the same references. Check calculations, unsupported claims, material risks, useful abstentions and missing sections. Record horizon, risk, attractiveness and confidence manually where expressed. Inspect queries, full passages, ranks and cited locations for relevance and support. A matching ID establishes retrieval membership only. Cosine scores are not probabilities. Assign relevance judgments before computing retrieval metrics. Report usable answers over all attempts and compare timing and usage alongside failures and index reuse.
 
-The following historical AAPL checks predate the comparative experiment.
+## Experiment 1 — Initial comparative evaluation
+
+Run `20261231T130347858519Z` used `gpt-6-luna` and `text-embedding-3-small` for AAPL, NVDA, MSFT and GOOGL. Three repetitions per variant and company produced 36 attempts.
+
+| Metric | Plain | Fundamental | Fundamental + RAG |
+|---|---:|---:|---:|
+| Attempted | 12 | 12 | 12 |
+| Executed | 12 | 9 | 9 |
+| Blocked | 0 | 3 | 3 |
+| Mean agent latency | 1.13 s | 15.04 s | 15.11 s |
+| Mean LLM tokens | 268 | 9,586 | 10,463 |
+| Verified facts | N/A | 126 | 107 |
+| Unchecked claims | N/A | 41 | 42 |
+| Unverified claims | N/A | 17 | 61 |
+| Missing metric references | N/A | 12 | 48 |
+| Snapshot mismatches | N/A | 0 | 0 |
+| Model summaries returned | N/A | 4/9 | 1/9 |
+| Deterministic fallbacks | N/A | 4/9 | 4/9 |
+
+All 12 plain requests executed but refused assessment. Both prompts required evidence the ticker-only baseline never received. This cannot establish a fair comparison with a model allowed to use its own knowledge. Five agent runs returned metric names in place of full keys, leaving 60 unresolved references. Three runs produced zero verified financial facts. The 233 verified results had zero snapshot mismatches. This demonstrates structural consistency only. A successful request can still yield an unusable answer, and semantic quality needs manual review.
+
+Search was optional. Only five of nine executed RAG runs searched (AAPL 1/3, NVDA 3/3, GOOGL 1/3). For future runs compare `search_required`, `search_requests` and `search_executions`. Indexing can fail before search execution. Inspect tool errors, retrieved passages and accepted citations separately. Relevance still requires human judgment.
+
+### Filing checks after Experiment 1
+
+- All six MSFT agent attempts were blocked. The [2026 cover](https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm) uses MSFT for common stock and two notes in distinct contexts. After the parser correction, SEC and market preflight `20261231T131823203304Z` found all four listings eligible. GOOGL still lacks class-specific EPS support for annual P/E.
+- [NVIDIA Company Facts](https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json) showed one positive annual USD `PaymentsToAcquireProductiveAssets` observation per original 10-K, covering [2023-01-30 to 2024-01-28](https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/nvda-20240128.htm), [2024-01-29 to 2025-01-26](https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/nvda-20250126.htm) and [2025-01-27 to 2026-01-25](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm). The amounts ($1,069m, $3,236m and $6,042m) include possible software and intangible purchases. PP&E-only payments, FCF and FCF margin remain unavailable.
+- The selected 10-K balances lacked `ShortTermBorrowings` despite reporting both long-term debt maturities. [Apple](https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json) reported $1,997m commercial paper on 2026-09-26 and [Alphabet](https://data.sec.gov/api/xbrl/companyfacts/CIK0001652044.json) reported zero on 2025-12-31. Neither establishes total short-term borrowing. NVIDIA's 2026-01-25 `DebtCurrent` and `LongTermDebtCurrent` both showed $999m. The former overlaps current maturities and can include leases. Debt indicators remain unavailable.
+
+Experiment 2 and manual semantic evaluation are pending. The following historical AAPL checks predate the comparative experiment.
 
 ## Preliminary AAPL retrieval experiment
 
