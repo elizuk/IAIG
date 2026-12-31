@@ -46,8 +46,8 @@ In our [next Apple test](docs/evaluation.md#preliminary-aapl-reliability-check),
 
 When we [repeated the test](docs/evaluation.md#second-aapl-reliability-check), the searches ran. We checked the cited passages and found that the verifier had rejected a correct fiscal year because it only looked for years in financial metrics. Reading the filing helped us see where the safeguard itself needed correcting.
 
-For the [comparative experiment](docs/evaluation.md), we asked Codex to keep the agents frozen and leave evidence judgments to human reviewers. Codex added a runner and tested all 36 attempts with fixed responses, including separate checks for failures and interrupted exports. All 407 backend tests passed, along with Ruff and Compose configuration checks.
+All 407 tests passed when Codex added the [comparison runner](docs/evaluation.md). Reading the live answers ourselves showed us what the tests missed. The model sometimes copied just a metric name instead of a long identifier, leaving 60 references unresolved. All twelve plain answers refused to assess the company. We reread the prompts and realised we had asked for evidence while sending only a ticker.
 
-When we read the live results, we found 60 unresolved financial references. Our tests could copy long identifiers with dates and internal details, but the model sometimes returned just the metric name. We decided to give it short labels and let Python look up the original references.
+We asked Codex to give the model short labels and the plain baseline its own prompts. When we repeated the experiment, both problems disappeared. Python checked the figures against the snapshots, but a model could still call slower growth an acceleration. We used AI to help inspect the answers and flag possible mistakes. An independent human review is still due.
 
-All twelve plain answers refused to assess the company. We reread both prompts and realised we had required evidence while sending only a ticker. We gave the baseline its own prompts so it can use what it knows and explain where it is uncertain.
+We had to decide how much more time to spend on these two parts of the project. We kept the examples for testing the future Reviewer and froze the Fundamental Agent and annual report search so we could start work on the other agents.
