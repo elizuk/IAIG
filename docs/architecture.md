@@ -166,4 +166,4 @@ Unsupported claims or digits in the summary trigger a deterministic fallback wit
 
 ## Target architecture
 
-The LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Integrating the CLI analysis into that workflow, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [evaluation proposal](evaluation.md).
+The LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Integrating the CLI analysis into that workflow, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).

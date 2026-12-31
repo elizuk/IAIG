@@ -226,7 +226,7 @@ Build the first analytical workflow using real financial data.
 
 - [x] Preserve a plain LLM analysis mode.
 - [x] Preserve the single-agent mode without RAG.
-- [x] Define a [proposed evaluation record](docs/evaluation.md#shared-output-format).
+- [x] Define the [evaluation record](docs/evaluation.md#shared-output-format).
 - [x] Prepare initial reference evaluation cases.
 
 **Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
@@ -458,6 +458,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 ### Phase 10.2 – Comparative Evaluation
 
+- [x] Implement the [three-variant runner](docs/evaluation.md#running-the-experiment) and verify 36 attempts offline.
 - [ ] Evaluate the plain LLM baseline.
 - [ ] Evaluate the single-agent workflow without RAG.
 - [ ] Evaluate the single-agent workflow with RAG.

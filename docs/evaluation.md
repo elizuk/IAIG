@@ -1,33 +1,48 @@
 # Evaluation
 
-The dataset is preliminary. No comparative scores or exporter are available. The CLI returns text and metadata (`--plain`) or `context` and `fundamental` (`--fundamental`). `--fundamental-rag` adds `fundamental.retrieval`. Failures may return an error. The record below is a proposal.
+## Comparative experiment (pending)
+
+Does deterministic financial data and tool access improve reliability? Does retrieval add useful business context and company-specific risks? Compare usability across repetitions, failure modes, latency, tokens and estimated cost.
+
+Use Apple (AAPL), NVIDIA (NVDA), Microsoft (MSFT) and Alphabet Class A (GOOGL). Three repetitions of three variants per company give 36 attempts. This small exploratory sample of large technology companies cannot establish market-wide performance.
+
+- `plain` receives only the ticker as case information. Comparing it with `single_agent` measures the complete approaches, including unequal access to data. It cannot isolate the effect of tools.
+- `single_agent` and `single_agent_rag` share one snapshot and selected filing per company. Only the RAG configuration can search that filing. Compare these two to assess the incremental effect of enabling RAG. Actual search use varies.
+- Each attempt starts a fresh conversation with the configured model and independent copies of applicable inputs. Order rotates each repetition. Qdrant may reuse an existing index. Record the code revision alongside results since a new invocation reacquires data. `multi_agent_rag` is reserved for later.
+
+### Running the experiment
+
+From `backend/` after [setup](../README.md#run-and-test-locally), use a host-accessible Qdrant URL for RAG. Preflight contacts SEC and market providers only. Inspect MSFT instrument verification, GOOGL share class and P/E eligibility, and NVDA fiscal labels versus reporting dates. Resolve unexpected issues before authorizing paid requests with `--live`.
+
+```powershell
+python -m app.evaluation --preflight
+python -m app.evaluation --live --companies AAPL --repetitions 1
+python -m app.evaluation --live --companies NVDA --variants single_agent --repetitions 1
+python -m app.evaluation --live
+```
+
+For Compose, run from the project root after building the backend. Replace `--preflight` with the same options above.
+
+```powershell
+$results = (New-Item -ItemType Directory -Force .\evaluation\results).FullName
+docker compose run --rm -T -v "${results}:/evaluation/results" backend python -m app.evaluation --preflight
+```
 
 ## Shared output format
 
-Plan one record per case and variant. Use null for unassessed fields and preserve explicit abstentions separately. The three CLI modes above correspond to the first three variants in order. Multi-agent RAG is planned.
+Each invocation prints its UTC experiment directory under `evaluation/results/` or `--output-dir`. Preflight writes `results.json` with configuration and eligibility reports. Live runs include shared references, user-facing answers, structured findings, calls, ranked passages and claim citations. Checkpoints replace JSON and UTF-8 `summary.csv` after each attempt. Keep the CSV closed during execution. Failed acquisitions block dependent runs while plain remains independent. Errors and blocked attempts stay in the results and cause a nonzero exit. No automatic analysis retries.
 
-| Field | Meaning |
-| --- | --- |
-| `case_id` | Stable id of the reference case |
-| `mode` | `plain`, `single_agent`, `single_agent_rag` or `multi_agent_rag` |
-| `subject` | Company name or ticker given to the run |
-| `status` | `complete`, `partial`, `insufficient_data` or `error` |
-| `model` | Model id, or `null` when no model ran |
-| `prompt_revision` | Prompt revision used, or `null` |
-| `latency_ms` | Wall-clock time of the run, when measured |
-| `usage` | Token counts when the provider returned them |
-| `horizon` | `medium-term`, `long-term`, `extended long-term` or `undetermined` |
-| `risk` | `LOW`, `MODERATE`, `HIGH` or `UNKNOWN` |
-| `attractiveness` | `FAVORABLE`, `WATCHLIST`, `UNFAVORABLE` or `INSUFFICIENT_DATA` |
-| `confidence` | `LOW`, `MODERATE` or `HIGH` for evidence quality, separate from investment risk |
-| `claims` | Statements with kind, metric references, evidence IDs, verification and exact financial results where applicable |
-| `unsupported_claims` | Claims flagged for missing support after checking citations and meaning |
-| `sources` | Evidence ids, filing references or URLs cited by the run |
-| `limitations` | Missing data, withheld conclusions and known method limits |
+The CSV records one row per attempt with model and prompt identifiers, index version and reuse, outcomes, claim and limitation counts, summary and fallback flags, requested and executed tools, rejections, passage and citation counts, timing and token totals. Null or blank means unavailable or inapplicable. End-to-end time adds acquisition to agent execution for a standalone comparison. Count acquisition once per company for experiment totals. Plain timing excludes reference acquisition.
+
+Optional `--prices prices.json` takes `as_of` (YYYY-MM-DD), `currency` (three letters) and `models` keyed by configured model IDs. Supply per-million rates for `input`, `cached_input`, `output` or `embedding` as applicable. Cached input is deducted from standard input. Reasoning is included in output. Missing required rates or usage leave the estimate null.
 
 ## Comparison method
 
-Freeze snapshots and document versions per case. Keep the plain baseline query-only. Compare each answer against the same references using the [UC1 criteria](uc1.md#evaluation). Check figures and formulas separately from citation relevance. Review unsupported claims, material risks and missing report sections manually. Record end-to-end time, sum usage across calls and estimate cost using dated model rates. Missing measurements stay null.
+Separate technical success from analytical usefulness. A partial finding may correctly flag missing data. Compare verified results with the original snapshot by exact value, metric, periods and inputs. Count growth, profitability, cash generation, financial health and valuation as applicable when an indicator is available and covered when a verified indicator matches. Structural consistency cannot establish external truth or semantic correctness.
+
+Review each answer against the [UC1 criteria](uc1.md#evaluation), including plain figures against the same references. Check calculations, unsupported claims, material risks, useful abstentions and missing sections. Record horizon, risk, attractiveness and confidence manually where expressed. Inspect queries, full passages, ranks and cited locations for relevance and support. A matching ID establishes retrieval membership only. Cosine scores are not probabilities. Assign relevance judgments before computing retrieval metrics. Report usable answers over all attempts and compare timing and usage alongside failures and index reuse.
+
+The following historical AAPL checks predate the comparative experiment.
 
 ## Preliminary AAPL retrieval experiment
 

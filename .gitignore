@@ -262,6 +262,7 @@ Thumbs.db
 # Generated and persistent application data
 /data/
 backend/data/
+/evaluation/results/
 
 # IDE and editor configuration
 .idea/
