@@ -1,10 +1,10 @@
 # Evaluation
 
-The dataset is preliminary. No comparative scores or exporter are available. The CLI returns plain text inside a JSON result with subject, mode and prompt revision (`--plain`), or `context` and `fundamental` (`--fundamental`). Failures may instead return an error. Neither emits the proposed record below.
+The dataset is preliminary. No comparative scores or exporter are available. The CLI returns text and metadata (`--plain`) or `context` and `fundamental` (`--fundamental`). `--fundamental-rag` adds `fundamental.retrieval`. Failures may return an error. The record below is a proposal.
 
 ## Shared output format
 
-Plan one record per case and variant. Use null for fields the variant did not assess. Preserve explicit abstentions separately. Map the two current CLI modes to `plain` and `single_agent`. Both RAG variants are planned.
+Plan one record per case and variant. Use null for unassessed fields and preserve explicit abstentions separately. The three CLI modes above correspond to the first three variants in order. Multi-agent RAG is planned.
 
 | Field | Meaning |
 | --- | --- |

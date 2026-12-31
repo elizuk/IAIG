@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**CLI prototypes.** Plain LLM and single-agent Fundamental modes are tested offline. [Filing retrieval](docs/architecture.md#10-k-retrieval) is available separately in backend Python. Agent integration, multi-agent reports and saved history are planned.
+**CLI prototypes.** Offline tests cover plain LLM and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live grounding, multi-agent reports and saved history remain open.
 
 ## Documentation
 
@@ -26,8 +26,8 @@ Startup, health checks and automated backend tests require no provider credentia
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | For either CLI prototype set `LLM_PROVIDER=openai` and an OpenAI key. The low-cost development default is `gpt-6-luna`. Monitor the USD 10 budget across model and embedding calls manually. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | For backend indexing and retrieval, use `openai`, `text-embedding-3-small` and the existing `LLM_API_KEY`. Passage and query embeddings incur charges. CLI and API requests trigger neither. |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Model modes use `openai`, an OpenAI key and the development default `gpt-6-luna`. Monitor the USD 10 budget manually. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Only `--fundamental-rag` can trigger paid filing and query embeddings from the CLI. Use `openai`, `text-embedding-3-small` and the same `LLM_API_KEY`. |
 | `QDRANT_URL` | For host access to Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
@@ -99,10 +99,13 @@ With the live provider settings configured, run from `backend/`.
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
 python -m app.cli AAPL --fundamental
+python -m app.cli AAPL --fundamental-rag
 python -m app.cli AAPL --plain
 ```
 
-In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. `--fundamental` adds claims and verification labels to the snapshot. `--plain` sends only the query with the baseline prompts. Both run independently of FastAPI. On Windows, set `PYTHONIOENCODING=utf-8` in the CLI process when capturing output that a reader expects in UTF-8.
+`--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. For `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root. Check `fundamental.retrieval` for search calls, index reuse, sources and limitations.
+
+In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. For UTF-8 capture on Windows, set `PYTHONIOENCODING=utf-8`.
 
 Compare the [API results](http://127.0.0.1:8000/docs) with the CLI. Both queries should resolve to AAPL, CIK `0000320193`. Check session and filing dates, sources and issues. Live values vary. See [HTTP status and CLI exit codes](docs/architecture.md#errors-and-partial-results).
 

@@ -144,7 +144,9 @@ Evidence IDs identify source locations within the run. SEC facts include accessi
 
 ### Fundamental prototype
 
-The CLI passes one context to Fundamental. Without context the agent withholds analysis. The prompt includes facts, issues and compact indicators. Up to three validated `get_financial_indicator` calls across all turns expose the latest matching result's formula and full inputs. Unknown tools and invalid arguments return errors and consume the same budget.
+Both CLI variants pass one context with facts, issues and compact indicators. The baseline allows three `get_financial_indicator` calls for formulas and inputs. Unknown tools and invalid arguments consume the same budget.
+
+`--fundamental-rag` allows five total calls, including two [document searches](../backend/app/tools/document_search.py) of up to three passages each. The model supplies only a question. The backend binds search to the verified cover and selected 10-K from `gather_with_document`. The first search indexes or reuses that filing. Further queries share the same version and duplicates skip embedding. Passages enter as untrusted tool data. The finding retains source locators, version, reuse, call count and limitations without passage text.
 
 Each turn requests strict `FundamentalAnalysis` output alongside tools. With `store=false`, the agent replays all [response items](https://developers.openai.com/api/docs/guides/reasoning/), including encrypted reasoning, before matching tool outputs by call ID. The adapter rejects refusals, incomplete turns and malformed results. Pydantic validates final JSON. Only Python assigns [claim verification](../backend/app/services/claim_verification.py).
 
@@ -152,10 +154,10 @@ Each turn requests strict `FundamentalAnalysis` output alongside tools. With `st
 - `unverified` covers empty citation lists, malformed or unknown IDs, unsupported figures and surplus numerical citations. The outgoing schema requires at least one well-formed ID per claim. Locally, citation failures affect only that claim. A missing list or invalid structure still rejects the response.
 - `unchecked` covers referenced qualitative facts, interpretations and scenarios that pass reference and applicable number checks. No label establishes semantic correctness.
 
-Context issues, any unverified claim or no verified facts make a finding partial. The agent withholds the model summary for either claim problem and explicitly withholds assessment without verified facts. Otherwise it labels the summary as model-generated and unverified.
+Only returned passages supply document IDs. Documentary and mixed claims remain `unchecked` after reference and numerical checks. Passage text cannot validate amounts. Skipped, empty, failed or uncited retrieval makes the RAG finding partial and withholds the model summary, as do unsupported claims or no verified facts. Context issues also make findings partial. Retained summaries are labeled unverified.
 
-Checks target exact unscaled decimals, recognize percent signs and skip FY labels. Equal values can coincide. Matching cannot establish metric identity, period, general unit compatibility or relevance of prose citations.
+ISO dates must match a session, reporting boundary or filing date on a cited source. Checks preserve signed exact decimals, recognize percentages and skip FY labels. Equal values can coincide. Matching cannot establish metric identity, which date qualifies which amount, general unit compatibility or prose relevance.
 
 ## Target architecture
 
-The existing LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Shared context integration, on-demand filing retrieval, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [evaluation proposal](evaluation.md).
+The LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Integrating the CLI analysis into that workflow, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [evaluation proposal](evaluation.md).

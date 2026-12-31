@@ -267,11 +267,11 @@ Extend the Fundamental agent with on-demand retrieval from company documents.
 - [x] Prevent retrieval from unrelated companies, filings and inactive versions.
 - [x] Return similarity-ranked fragments with source metadata.
 - [x] Link retrieved fragments to Evidence and test attribution with fixed vectors.
-- [ ] Implement the `search_company_documents` agent tool.
-- [ ] Have the LLM invoke retrieval and ground its answer in cited filing passages.
+- [x] Implement `search_company_documents` and verify `--fundamental-rag` with mocked model turns and local Qdrant.
+- [ ] Demonstrate live model retrieval and check grounding against cited filing passages.
 - [ ] Expand retrieval to relevant 10-Q filings.
 - [ ] Evaluate semantic relevance and source attribution on real filing queries.
-- [ ] Test resistance to document-based prompt injection.
+- [ ] Test live resistance to document-based prompt injection. Offline checks cover backend permissions and citation scope.
 
 **Definition of Done:** The Fundamental agent independently retrieves relevant passages from company filings, uses them to support its analysis, and cites verifiable document sources.
 
