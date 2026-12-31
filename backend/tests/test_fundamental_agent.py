@@ -174,7 +174,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v6"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v7"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -252,10 +252,19 @@ def test_agent_stops_after_the_tool_call_limit(batch_size, caplog):
         FundamentalAnalysis(summary="unused", selected_metrics=[], claims=[]),
         turns=[LLMTurn(tool_calls=calls[i : i + batch_size]) for i in range(0, 4, batch_size)],
     )
-    with caplog.at_level("INFO"), pytest.raises(LLMUnavailable) as error:
-        FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=_context()))
-    assert error.value.code == "tool_limit"
-    assert caplog.text.count("Financial tool executed") == (3 if batch_size == 1 else 0)
+    agent = FundamentalAgent(provider)
+    with caplog.at_level("INFO"):
+        if batch_size == 1:
+            # A provider violating the final tool-free request cannot start a new round.
+            with pytest.raises(LLMUnavailable) as error:
+                agent.run(AnalysisRequest(subject="AAPL", context=_context()))
+            assert error.value.code == "tool_limit"
+        else:
+            finding = agent.run(AnalysisRequest(subject="AAPL", context=_context()))
+            assert finding.limitations == ["tool_limit"]
+            assert json.loads(provider.input_items[-1]["output"]) == {"error": "tool_limit"}
+    assert provider.tools is None
+    assert caplog.text.count("Financial tool executed") == 3
 
 
 def _run(context, selected, claims=(), summary="Review the supplied financial results."):
@@ -411,9 +420,59 @@ def test_unknown_unavailable_and_foreign_selections_are_partial():
     )
     assert finding.status == "partial"
     assert finding.claims[0].verification == "verified"
-    assert finding.claims[1].result.reason == "Conflicting revenue."
+    assert finding.limitations == ["Unavailable (net_profit_margin). Conflicting revenue."]
+    assert len(finding.claims) == 5
     assert all(c.verification == "unverified" for c in finding.claims[1:])
-    assert all(c.result is None for c in finding.claims[2:])
+    assert all(c.result is None for c in finding.claims[1:])
+
+
+def test_missing_debt_is_one_sourced_limitation_and_keeps_safe_summary():
+    context = _context()
+    reason = "Missing annual USD balance for ShortTermBorrowings. Debt coverage is incomplete."
+    context.financial_health = [
+        FinancialIndicator(
+            metric=name,
+            unit=unit,
+            status="unavailable",
+            reason=reason,
+            period_end=date(2026, 9, 26),
+            value=None,
+            inputs=[],
+            formula="unused",
+        )
+        for name, unit in [("total_debt", "USD"), ("net_debt", "USD"), ("debt_to_equity", "ratio")]
+    ]
+    metrics = metric_lookup(context)
+    debt = [k for k, item in metrics.items() if item in context.financial_health]
+    revenue = next(iter(metrics))
+    explanation = ClaimStatement(
+        kind="interpretation",
+        statement="Debt is missing for an invented reason.",
+        metric_refs=debt,
+        evidence_ids=[],
+    )
+    finding = _run(context, [revenue, *debt], [explanation], summary="Sales support operations.")
+    assert finding.status == "partial" and "Sales support operations." in finding.summary
+    assert "not independently verified" in finding.summary
+    assert finding.limitations == [f"Unavailable (debt_to_equity, net_debt, total_debt). {reason}"]
+    assert "invented" not in finding.model_dump_json()
+    assert [c.verification for c in finding.claims] == ["verified"]
+    assert all(metrics[k].value is None for k in debt)
+    missing_only = _run(context, debt)
+    assert not missing_only.claims and "no supported financial result" in missing_only.summary
+    for bad in [_prose(debt[0], "Debt was 0 USD."), _prose(debt[1], ids=["ev_" + "a" * 16])]:
+        partial = _run(context, [revenue], [bad], summary="No debt.")
+        assert [c.verification for c in partial.claims] == ["verified", "unverified"]
+        assert "No debt." not in partial.summary and partial.claims[0].statement in partial.summary
+
+
+def test_financial_reference_does_not_verify_model_written_filing_fact():
+    context = _context()
+    ref = next(iter(metric_lookup(context)))
+    claim = _prose(ref, "The FY2026 filing reports positive revenue.", kind="fact")
+    finding = _run(context, [ref], [claim])
+    assert [c.verification for c in finding.claims] == ["verified", "unverified"]
+    assert finding.status == "partial" and "Model summary withheld" in finding.summary
 
 
 @pytest.mark.parametrize("ids", [[], ["ev_" + "f" * 16], ["invented"]])

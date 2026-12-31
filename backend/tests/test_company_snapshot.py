@@ -305,15 +305,16 @@ def test_annual_pe_claim_needs_eps_and_price(valuation):
     metrics = metric_lookup(context)
     ref = next(k for k, v in metrics.items() if v is pe)
     analysis = FundamentalAnalysis(summary="Valuation.", selected_metrics=[ref], claims=[])
-    (fact,) = verify_claims(metrics, analysis)
+    (fact,), limitations = verify_claims(metrics, analysis)
+    assert not limitations
     assert fact.verification == "verified" and fact.result is pe
     assert fact.evidence_ids == [eps, price, pe.split_check.evidence.evidence_id]
     evidence = pe.price.evidence
     pe.price.evidence = None
-    assert verify_claims(metrics, analysis)[0].verification == "unverified"
+    assert verify_claims(metrics, analysis)[0][0].verification == "unverified"
     pe.price.evidence = evidence
     pe.inputs = []
-    assert verify_claims(metrics, analysis)[0].verification == "unverified"
+    assert verify_claims(metrics, analysis)[0][0].verification == "unverified"
 
 
 def test_annual_pe_cli(valuation, capsys):

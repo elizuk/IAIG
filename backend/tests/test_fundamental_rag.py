@@ -179,7 +179,7 @@ def run(selected, queries, extra_claims=()):
     finding = fundamental_agent.FundamentalAgent(provider).run(
         AnalysisRequest(subject="AAPL", context=context), rag=True, document=document
     )
-    assert provider.prompt_revision.endswith("+fundamental_rag@v2")
+    assert provider.prompt_revision.endswith("+fundamental_rag@v3")
     return finding
 
 
@@ -229,18 +229,120 @@ def test_missing_or_unrelated_filing(selected, local_index, change):
     assert local_index == ([], [])
 
 
+@pytest.mark.parametrize(
+    "batches", [["FFFFDD"], ["DDDFFF"], ["FF", "D", "FFDD"], ["DD", "D", "D", "D", "D"]]
+)
+def test_mixed_tool_budgets_and_final_structured_turn(
+    selected, local_index, monkeypatch, caplog, batches
+):
+    context, document = selected
+    revenue = next(k for k in metric_lookup(context) if ":revenue:" in k)
+    names = {"F": "get_financial_indicator", "D": "search_company_documents"}
+    turns = []
+    requested = []
+
+    def post(url, **kwargs):
+        body = kwargs["json"]
+        turns.append(body.get("tools"))
+        outputs = [i for i in body["input"] if i.get("type") == "function_call_output"]
+        assert [o["call_id"] for o in outputs] == [c["call_id"] for c in requested]
+        if len(turns) <= len(batches):
+            batch = []
+            for kind in batches[len(turns) - 1]:
+                number = len(requested)
+                args = (
+                    {"metric": "net_profit_margin"}
+                    if kind == "F"
+                    else {"query": f"Question {number}"}
+                )
+                call = {
+                    "type": "function_call",
+                    "name": names[kind],
+                    "call_id": str(number),
+                    "arguments": json.dumps(args),
+                }
+                requested.append(call)
+                batch.append(call)
+            payload = {"output": batch}
+        else:
+            assert "tools" not in body and body["text"]["format"]["strict"]
+            results = [json.loads(o["output"]) for o in outputs]
+            for kind, allowed in [("F", 3), ("D", 2)]:
+                matching = [
+                    r for c, r in zip(requested, results, strict=True) if c["name"] == names[kind]
+                ]
+                assert all("error" not in r for r in matching[:allowed])
+                assert all(r == {"error": "tool_limit"} for r in matching[allowed:])
+            doc = next(r["passages"][0]["evidence_id"] for r in results if "passages" in r)
+            payload = {
+                "output_text": json.dumps(
+                    {
+                        "selected_metrics": [revenue],
+                        "summary": "Supply warrants attention.",
+                        "claims": [
+                            {
+                                "kind": "interpretation",
+                                "statement": "Supply may affect sales.",
+                                "metric_refs": [revenue],
+                                "evidence_ids": [doc],
+                            }
+                        ],
+                    }
+                )
+            }
+        return httpx.Response(200, json=payload, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    agent = fundamental_agent.FundamentalAgent(OpenAILLMProvider(api_key="fixture"))
+    with caplog.at_level("INFO"):
+        finding = agent.run(
+            AnalysisRequest(subject="AAPL", context=context), rag=True, document=document
+        )
+    assert len(turns) == len(batches) + 1 <= 6
+    assert finding.status == "partial" and finding.limitations == ["tool_limit"]
+    assert finding.retrieval.calls == 2 and len(local_index[1]) == 3
+    assert caplog.text.count("Financial tool executed") == min("".join(batches).count("F"), 3)
+    assert [c.verification for c in finding.claims] == ["verified", "unchecked"]
+    assert "Supply warrants attention." in finding.summary
+
+
+def test_baseline_never_executes_document_requests(selected, local_index):
+    context, document = selected
+    provider = _FakeProvider(
+        FundamentalAnalysis(summary="No results.", selected_metrics=[], claims=[]),
+        [
+            LLMTurn(
+                tool_calls=[
+                    ToolCall(
+                        name="search_company_documents",
+                        call_id="doc",
+                        arguments=json.dumps({"query": QUESTION}),
+                    )
+                ]
+            )
+        ],
+    )
+    fundamental_agent.FundamentalAgent(provider).run(
+        AnalysisRequest(subject="AAPL", context=context), document=document
+    )
+    assert json.loads(provider.input_items[-1]["output"]) == {"error": "unknown_tool"}
+    assert provider.input_items[-1]["call_id"] == "doc"
+    assert local_index == ([], [])
+
+
 def test_lazy_search_and_limits(selected, local_index):
     ingestions, embeddings = local_index
     assert run(selected, []).retrieval.limitations == ["not_searched"]
-    limited = run(selected, [QUESTION] * 6)
-    assert limited.status == "partial" and limited.retrieval.limitations == ["tool_limit"]
     assert not ingestions and not embeddings
+    limited = run(selected, [QUESTION] * 6)
+    assert limited.status == "partial" and limited.limitations == ["tool_limit"]
+    assert limited.retrieval.calls == 2 and len(embeddings) == 2
     finding = run(selected, [QUESTION, "Costs?", "More?", "More?", "More?"])
-    assert finding.retrieval.calls == 2 and finding.retrieval.limitations == ["search_limit"]
-    assert len(ingestions) == 1 and embeddings[1:] == [[QUESTION], ["Costs?"]]
+    assert finding.retrieval.calls == 2 and finding.limitations == ["tool_limit"]
+    assert len(ingestions) == 2 and embeddings[2:] == [[QUESTION], ["Costs?"]]
     finding = run(selected, [QUESTION, QUESTION.upper()])
     assert finding.retrieval.limitations == ["no_document_citations"]
-    assert len(embeddings) == 4
+    assert len(embeddings) == 5
 
 
 @pytest.mark.parametrize(
