@@ -361,10 +361,19 @@ class FundamentalAnalysis(BaseModel):
     claims: list[ClaimStatement]
 
 
+class RetrievalReport(BaseModel):
+    calls: int = 0
+    index_reused: bool | None = None
+    version: str | None = None
+    sources: list[Evidence] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
 class FundamentalFinding(AgentFinding):
     """Output from the company fundamentals branch."""
 
     agent: str = "fundamental"
+    retrieval: RetrievalReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class MarketFinding(AgentFinding):

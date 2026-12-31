@@ -20,24 +20,32 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(get_settings().log_level)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("query", help="US-listed company name or ticker")
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--fundamental",
         action="store_true",
         help="Run the single-agent fundamental baseline without RAG",
     )
-    parser.add_argument(
+    modes.add_argument(
+        "--fundamental-rag",
+        action="store_true",
+        help="Enable on-demand 10-K search during fundamental analysis",
+    )
+    modes.add_argument(
         "--plain",
         action="store_true",
         help="Run the plain LLM baseline without a snapshot, tools or retrieval",
     )
     args = parser.parse_args(argv)
-    if args.fundamental and args.plain:
-        parser.error("use either --fundamental or --plain")
     logger.info("CLI analysis started")
     if args.plain:
         return _run_plain(args.query)
     try:
-        snapshot = get_company_snapshot_service().gather(args.query)
+        service = get_company_snapshot_service()
+        if args.fundamental_rag:
+            snapshot, document = service.gather_with_document(args.query)
+        else:
+            snapshot = service.gather(args.query)
     except SnapshotLookupError as exc:
         print(
             json.dumps(
@@ -55,14 +63,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"error": "catalog_unavailable", "message": str(exc)}, indent=2))
         logger.warning("CLI analysis finished exit=1 code=catalog_unavailable")
         return 1
-    if not args.fundamental:
+    if not (args.fundamental or args.fundamental_rag):
         print(snapshot.model_dump_json(indent=2))
         exit_code = int(any(issue.category != "stale" for issue in snapshot.issues))
         logger.info("CLI analysis finished exit=%s issues=%s", exit_code, len(snapshot.issues))
         return exit_code
 
     try:
-        finding = FundamentalAgent().run(AnalysisRequest(subject=args.query, context=snapshot))
+        request = AnalysisRequest(subject=args.query, context=snapshot)
+        agent = FundamentalAgent()
+        finding = (
+            agent.run(request, rag=True, document=document)
+            if args.fundamental_rag
+            else agent.run(request)
+        )
     except LLMUnavailable as exc:
         print(json.dumps({"error": exc.code, "message": str(exc)}, indent=2))
         logger.warning("CLI analysis finished exit=1 code=%s", exc.code)
