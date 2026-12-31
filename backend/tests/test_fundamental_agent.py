@@ -50,11 +50,13 @@ class _FakeProvider:
         input_items: list[dict],
         *,
         schema,
+        required_tool=None,
         tools: list[dict] | None = None,
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
-        assert schema is FundamentalAnalysis
+        assert issubclass(schema, FundamentalAnalysis)
+        self.required_tool = required_tool
         self.input_items = input_items
         self.tools = tools
         self.prompt_revision = prompt_revision
@@ -160,7 +162,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     provider = _FakeProvider(
         FundamentalAnalysis(
             summary="Revenue is available. Net income is missing.",
-            selected_metrics=[next(iter(metric_lookup(context)))],
+            selected_metrics=["m01"],
             claims=[],
         )
     )
@@ -174,7 +176,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v8"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v9"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -203,12 +205,18 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
     def post(url, *, json, **kwargs):
         fmt = json["text"]["format"]
         assert fmt["strict"] and fmt["name"] == "FundamentalAnalysis"
+        spec = fmt["schema"]
+        for field in (
+            spec["properties"]["selected_metrics"],
+            spec["$defs"]["ClaimStatement"]["properties"]["metric_refs"],
+        ):
+            assert field["items"]["enum"] == ["m01", "m02", "m03"]
         assert "verification" not in str(fmt["schema"])
         assert json["include"] == ["reasoning.encrypted_content"]
         assert json["store"] is False and json["tools"]
         items = json["input"]
         assert indicator.formula not in items[1]["content"]
-        assert ref in items[1]["content"] and "ev_" not in items[1]["content"]
+        assert ref not in items[1]["content"] and "ev_" not in items[1]["content"]
         if len(items) == 2:
             payload = {"output": output}
         else:
@@ -221,7 +229,7 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
             payload = {
                 "output_text": FundamentalAnalysis(
                     summary="Margin available.",
-                    selected_metrics=[ref],
+                    selected_metrics=["m03"],
                     claims=[],
                 ).model_dump_json()
             }
@@ -233,6 +241,7 @@ def test_agent_uses_a_validated_indicator_tool_result(monkeypatch, caplog):
             AnalysisRequest(subject="AAPL", context=context)
         )
     assert finding.claims[0].verification == "verified"
+    assert finding.claims[0].metric_refs == [ref]
     assert finding.claims[0].result == indicator
     assert finding.claims[0].evidence_ids == [f.evidence.evidence_id for f in indicator.inputs]
     assert "private" not in caplog.text
@@ -268,10 +277,30 @@ def test_agent_stops_after_the_tool_call_limit(batch_size, caplog):
 
 
 def _run(context, selected, claims=(), summary="Review the supplied financial results."):
-    analysis = FundamentalAnalysis(summary=summary, selected_metrics=selected, claims=list(claims))
-    return FundamentalAgent(_FakeProvider(analysis)).run(
-        AnalysisRequest(subject="AAPL", context=context)
+    aliases = {key: f"m{i:02}" for i, key in enumerate(metric_lookup(context), 1)}
+
+    def encode(refs):
+        return [aliases.get(ref, ref) for ref in refs]
+
+    analysis = FundamentalAnalysis(
+        summary=summary,
+        selected_metrics=encode(selected),
+        claims=[c.model_copy(update={"metric_refs": encode(c.metric_refs)}) for c in claims],
     )
+    provider = _FakeProvider(analysis)
+    finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+    payload = json.loads(provider.messages[1].content.split("AnalysisContext:\n")[1])["metrics"]
+    for key, item in metric_lookup(context).items():
+        entry = payload[aliases[key]]
+        if isinstance(item, AnnualPE):
+            assert entry["session_date"] == str(item.price.session_date)
+        if isinstance(item, FinancialIndicator):
+            assert entry["status"] == item.status
+            if item.comparison_period_end:
+                assert entry["comparison_period_end"] == str(item.comparison_period_end)
+        if getattr(item, "period_end", None):
+            assert entry["period_end"] == str(item.period_end)
+    return finding
 
 
 def _prose(ref, text="Profitability may be under pressure.", kind="interpretation", ids=()):
@@ -280,7 +309,7 @@ def _prose(ref, text="Profitability may be under pressure.", kind="interpretatio
 
 def test_uncited_ninth_fact_preserves_supported_claims(monkeypatch):
     context = _context()
-    selected = list(metric_lookup(context))
+    selected = ["m01", "m02", "m03"]
     analysis = FundamentalAnalysis(
         summary="Unsupported conclusion.",
         selected_metrics=selected,
@@ -656,3 +685,47 @@ def test_tool_rejects_unknown_names_and_extra_fields_without_logging_values(capl
         _context(), "get_financial_indicator", '{"metric":"annual_pe"}'
     )
     assert json.loads(missing)["status"] == "unavailable"
+
+
+def test_aliases_are_local_and_invalid_selections_cannot_bypass_resolution():
+    first = _context()
+    second = _context()
+    second.financial_facts.reverse()
+    for context in (first, second, first):
+        canonical = next(iter(metric_lookup(context)))
+        provider = _FakeProvider(
+            FundamentalAnalysis(
+                summary="Review.",
+                selected_metrics=["m01", "m99", "revenue", canonical],
+                claims=[_prose("m01"), _prose("net_income")],
+            )
+        )
+        finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+        fact, *invalid, valid_prose, bad_prose = finding.claims
+        assert fact.result is context.financial_facts[0]
+        assert fact.metric_refs == valid_prose.metric_refs == [canonical]
+        assert valid_prose.verification == "unchecked"
+        assert len(invalid) == 4
+        assert all(c.verification == "unverified" for c in [*invalid, bad_prose])
+
+
+def test_empty_metric_set_allows_only_empty_reference_arrays(monkeypatch):
+    context = _context()
+    context.financial_facts.clear()
+    context.performance.clear()
+
+    def post(url, **kwargs):
+        body = kwargs["json"]
+        schema = body["text"]["format"]["schema"]
+        assert schema["properties"]["selected_metrics"]["maxItems"] == 0
+        assert schema["$defs"]["ClaimStatement"]["properties"]["metric_refs"]["maxItems"] == 0
+        assert '"metrics": {}' in body["input"][1]["content"]
+        answer = {"summary": "Insufficient data.", "selected_metrics": [], "claims": []}
+        return httpx.Response(
+            200, json={"output_text": json.dumps(answer)}, request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(httpx, "post", post)
+    agent = FundamentalAgent(OpenAILLMProvider(api_key="fixture"))
+    finding = agent.run(AnalysisRequest(subject="AAPL", context=context))
+    assert finding.status == "partial" and not finding.claims

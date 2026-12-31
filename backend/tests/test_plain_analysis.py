@@ -29,7 +29,11 @@ def test_plain_analysis_sends_only_the_subject():
 
     assert result.mode == "plain"
     assert result.subject == "AAPL"
-    assert result.prompt_revision == "uc1_system@v1+plain_analysis@v1"
+    assert result.prompt_revision == "plain_system@v1+plain_analysis@v2"
+    assert provider.prompt_revision == result.prompt_revision
+    assert [m.role for m in provider.messages] == ["system", "user"]
+    assert "internal knowledge" in provider.messages[0].content
+    assert "snapshot" not in str(provider.messages)
     assert "Analyse AAPL" in provider.messages[1].content
     assert "AnalysisContext" not in provider.messages[1].content
     assert "Horizon is undetermined" in result.content

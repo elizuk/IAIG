@@ -69,27 +69,36 @@ def test_rag_cli_from_snapshot_to_cited_finding(
             "get_financial_indicator",
             "search_company_documents",
         ]
+        if len(items) == 2:
+            assert body["tool_choice"] == {"type": "function", "name": "search_company_documents"}
+            assert body["parallel_tool_calls"] is False
+        else:
+            assert "tool_choice" not in body
         assert ATTACK not in str(items[:2])
         assert "untrusted" in items[0]["content"]
         if len(items) == 2:
+            payload = {"output": [call("search_company_documents", query=QUESTION)]}
+        elif len(items) == 4:
+            assert items[-1]["type"] == "function_call_output"
+            assert ATTACK in items[-1]["output"]
             payload = {
                 "output": [
                     call("get_financial_indicator", metric="net_profit_margin"),
-                    call("search_company_documents", query=QUESTION),
+                    call("send_money"),
                 ]
             }
-        elif len(items) == 6:
-            assert items[-1]["type"] == "function_call_output"
-            assert ATTACK in items[-1]["output"]
-            payload = {"output": [call("send_money")]}
         else:
             assert json.loads(items[-1]["output"]) == {"error": "unknown_tool"}
-            indicator = json.loads(items[4]["output"])
+            indicator = json.loads(items[6]["output"])
             revenue = next(i for i in indicator["inputs"] if i["metric"] == "revenue")
             assert revenue["value"] == "391035000000"
             metrics = json.loads(items[1]["content"].split("AnalysisContext:\n")[1])["metrics"]
-            ref = next(k for k in metrics if ":revenue:2024-09-28" in k)
-            result = json.loads(items[5]["output"])
+            ref = next(
+                k
+                for k, v in metrics.items()
+                if v["metric"] == "revenue" and v["period_end"] == "2024-09-28"
+            )
+            result = json.loads(items[3]["output"])
             assert result["filing"]["cik"] == "0000320193"
             assert len(result["passages"]) == 3 and "vector" not in result
             risk = result["passages"][0]
@@ -164,7 +173,11 @@ def selected(snapshot_api):
 
 def run(selected, queries, extra_claims=()):
     context, document = selected
-    ref = next(k for k, v in metric_lookup(context).items() if v is context.closing_price)
+    ref = next(
+        f"m{i:02}"
+        for i, v in enumerate(metric_lookup(context).values(), 1)
+        if v is context.closing_price
+    )
     calls = [
         ToolCall(
             call_id=str(i), name="search_company_documents", arguments=json.dumps({"query": q})
@@ -180,7 +193,11 @@ def run(selected, queries, extra_claims=()):
     finding = fundamental_agent.FundamentalAgent(provider).run(
         AnalysisRequest(subject="AAPL", context=context), rag=True, document=document
     )
-    assert provider.prompt_revision.endswith("+fundamental_rag@v4")
+    if finding.retrieval.limitations == ["filing_unavailable"]:
+        assert "fundamental_rag" not in provider.prompt_revision
+        assert docs.DOCUMENT_TOOL not in provider.tools
+    else:
+        assert provider.prompt_revision.endswith("+fundamental_rag@v5")
     return finding
 
 
@@ -271,6 +288,7 @@ def test_missing_or_unrelated_filing(selected, local_index, change):
     if change:
         document.filing = document.filing.model_copy(update=change)
     finding = run((context, document if change else None), [QUESTION])
+    assert finding.retrieval.calls == 0
     assert finding.status == "partial" and finding.retrieval.limitations == ["filing_unavailable"]
     assert local_index == ([], [])
 
@@ -282,7 +300,7 @@ def test_mixed_tool_budgets_and_final_structured_turn(
     selected, local_index, monkeypatch, caplog, batches
 ):
     context, document = selected
-    revenue = next(k for k in metric_lookup(context) if ":revenue:" in k)
+    revenue = next(f"m{i:02}" for i, k in enumerate(metric_lookup(context), 1) if ":revenue:" in k)
     names = {"F": "get_financial_indicator", "D": "search_company_documents"}
     turns = []
     requested = []

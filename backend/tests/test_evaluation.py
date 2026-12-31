@@ -68,7 +68,7 @@ def offline(monkeypatch, selected):
 
 def answer(body, claims=None):
     metrics = json.loads(body["input"][1]["content"].split("AnalysisContext:\n")[1])["metrics"]
-    key = next(k for k in metrics if ":net_profit_margin:" in k)
+    key = next(k for k, v in metrics.items() if v["metric"] == "net_profit_margin")
     return {
         "output_text": json.dumps(
             {
@@ -127,6 +127,11 @@ def test_full_matrix(tmp_path, offline, monkeypatch):
             ticker,
             ev.VARIANTS[(i + repetition) % 3],
             repetition + 1,
+        )
+        assert (
+            row["search_required"]
+            == ("tool_choice" in body)
+            == (row["variant"] == "single_agent_rag")
         )
         assert row["model"] == "test-model" and row["prompt_revision"]
         assert row["llm_calls"] == 1 and row["total_tokens"] is None
