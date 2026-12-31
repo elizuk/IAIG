@@ -174,7 +174,7 @@ def test_agent_sends_facts_indicators_and_issues_to_the_model():
     assert "100" in user_message
     assert "net_profit_margin" in user_message
     assert "Net income is missing." in user_message
-    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v7"
+    assert provider.prompt_revision == "uc1_system@v1+fundamental_analysis@v8"
     assert provider.tools is not None
     assert provider.tools[0]["name"] == "get_financial_indicator"
 
@@ -394,6 +394,34 @@ def test_current_and_historical_results_have_distinct_sources_and_comparison_dat
     assert trend.verification == scenario.verification == "unchecked"
 
 
+def test_fallback_uses_latest_growth_and_distinct_profitability_without_valuation():
+    context = _context()
+    revenue = context.financial_facts[0]
+    history = {revenue.period_end: (context.financial_facts, [])}
+    for year, value in [(2025, "80"), (2024, "50")]:
+        prior = revenue.model_copy(
+            update={
+                "fiscal_year": year,
+                "value": Decimal(value),
+                "period_start": date(year - 1, 9, 29 if year == 2025 else 30),
+                "period_end": date(year, 9, 27 if year == 2025 else 28),
+                "evidence": _evidence().model_copy(update={"locator": f"Revenue FY{year}"}),
+            }
+        )
+        history[prior.period_end] = ([prior], [])
+    context.performance = calculate_historical_performance(history)
+    refs = [
+        key
+        for key, item in metric_lookup(context).items()
+        if item.metric in ("revenue_growth_yoy", "net_profit_margin") and item.status == "available"
+    ]
+    finding = _run(context, list(reversed(refs)), summary="Unsupported 900% forecast.")
+    assert len(finding.claims) == 3 and finding.status == "partial"
+    assert "Deterministic fallback" in finding.summary and "900%" not in finding.summary
+    assert "25.00%" in finding.summary and "60.00%" not in finding.summary
+    assert "Net profit margin" in finding.summary and "P/E" not in finding.summary
+
+
 def test_conflicting_input_excludes_its_indicator_but_preserves_other_facts():
     context = _context()
     revenue, income, margin = metric_lookup(context)
@@ -458,6 +486,11 @@ def test_missing_debt_is_one_sourced_limitation_and_keeps_safe_summary():
     assert "invented" not in finding.model_dump_json()
     assert [c.verification for c in finding.claims] == ["verified"]
     assert all(metrics[k].value is None for k in debt)
+    mixed = explanation.model_copy(update={"metric_refs": [revenue, *debt]})
+    rejected = _run(context, [revenue], [mixed])
+    assert [c.verification for c in rejected.claims] == ["verified", "unverified"]
+    assert rejected.status == "partial" and rejected.limitations == finding.limitations
+    assert "invented" not in rejected.summary
     missing_only = _run(context, debt)
     assert not missing_only.claims and "no supported financial result" in missing_only.summary
     for bad in [_prose(debt[0], "Debt was 0 USD."), _prose(debt[1], ids=["ev_" + "a" * 16])]:
@@ -563,6 +596,8 @@ def test_aapl_annual_pe_uses_exact_inputs_and_supporting_split_check():
     assert "37.86" in fact.statement and "2026-12-30" in fact.statement
     assert fact.evidence_ids == [x.evidence.evidence_id for x in (eps, price, pe.split_check)]
     assert type(finding).model_validate_json(finding.model_dump_json()) == finding
+    partial = _run(context, [*metric_lookup(context), "unsupported"])
+    assert partial.status == "partial" and fact.statement in partial.summary
     pe.split_check.end = date(2026, 12, 29)
     assert _run(context, [key]).claims[0].verification == "unverified"
 

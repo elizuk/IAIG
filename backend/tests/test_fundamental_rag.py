@@ -1,6 +1,7 @@
 """CLI to real local Qdrant with fixed SEC, market, model and embedding responses."""
 
 import json
+from datetime import date
 
 import httpx
 import pytest
@@ -179,8 +180,53 @@ def run(selected, queries, extra_claims=()):
     finding = fundamental_agent.FundamentalAgent(provider).run(
         AnalysisRequest(subject="AAPL", context=context), rag=True, document=document
     )
-    assert provider.prompt_revision.endswith("+fundamental_rag@v3")
+    assert provider.prompt_revision.endswith("+fundamental_rag@v4")
     return finding
+
+
+def test_document_fiscal_year_uses_cited_period_not_submission_year(selected, local_index):
+    context, document = selected
+    document.filing.filed_on = date(2025, 1, 10)
+    context.instrument_verification.evidence.filed_on = document.filing.filed_on
+    for fact in context.financial_facts:
+        fact.evidence.filed_on = document.filing.filed_on
+    source = run(selected, [QUESTION]).retrieval.sources[0]
+
+    def statement(text, ids):
+        return {"kind": "fact", "statement": text, "metric_refs": [], "evidence_ids": ids}
+
+    cited = [source.evidence_id]
+    valid = [
+        statement(f"Supply constrained production in {fy}.", cited) for fy in ("FY2024", "FY 2024")
+    ]
+    supported = run(selected, [QUESTION], valid)
+    assert supported.status == "complete" and "Close available." in supported.summary
+    invalid = [
+        statement("Supply constrained production in FY2024.", ids)
+        for ids in ([], ["ev_" + "f" * 16])
+    ]
+    invalid.extend(
+        statement(text, cited)
+        for text in (
+            "Sales increased in FY2025.",
+            "FY2024 revenue grew 8%.",
+            "FY2024 costs were 50 USD.",
+            "FY2024 coverage was 3.2x.",
+            "FY2024 sales could rise 12%.",
+            "FY2024 ended 2024-12-31.",
+        )
+    )
+    finding = run(selected, [QUESTION], valid + invalid)
+    assert [c.verification for c in finding.claims] == ["verified"] + ["unchecked"] * 2 + [
+        "unverified"
+    ] * len(invalid)
+    assert run(selected, [], valid).claims[1].verification == "unverified"
+    # A conflict in normalized fiscal labels must not fall back to the calendar year.
+    context.financial_facts[0].fiscal_year = 2023
+    assert run(selected, [QUESTION], valid).claims[1].verification == "unverified"
+    context.financial_facts[0].fiscal_year = 2024
+    document.filing.report_date = date(2023, 9, 30)
+    assert run(selected, [QUESTION], valid).claims[1].verification == "unverified"
 
 
 def test_document_ids_are_scoped_to_results_in_one_run(selected, local_index):

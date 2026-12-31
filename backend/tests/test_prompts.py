@@ -21,7 +21,8 @@ def test_active_prompts_have_stable_revision_ids():
     assert system.revision_id == "uc1_system@v1"
     assert "Do not invent figures" in system.text
     assert plain.revision_id == "plain_analysis@v1"
-    assert fundamental.revision_id == "fundamental_analysis@v7"
+    assert fundamental.revision_id == "fundamental_analysis@v8"
+    assert load_prompt("fundamental_rag").revision_id == "fundamental_rag@v4"
 
 
 def test_render_prompt_fills_the_subject():
