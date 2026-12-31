@@ -13,6 +13,7 @@ from app.models.schemas import (
     FundamentalAnalysis,
     FundamentalFinding,
 )
+from app.observations import current_run
 from app.prompts import load_prompt, render_prompt
 from app.services.claim_verification import has_figures, metric_lookup, verify_claims
 from app.services.llm_provider import (
@@ -38,18 +39,30 @@ def _tool_output(
     context: AnalysisContext, call: ToolCall, search: DocumentSearch | None, limited: bool
 ) -> dict:
     started = time.perf_counter()
+    name = (
+        call.name
+        if call.name in (FINANCIAL_INDICATOR_TOOL["name"], DOCUMENT_TOOL["name"])
+        else "unknown"
+    )
     if limited:
         output = json.dumps({"error": "tool_limit"})
-        logger.warning("Fundamental tool rejected name=%s code=tool_limit", call.name)
+        logger.warning("Fundamental tool rejected name=%s code=tool_limit", name)
     elif search and call.name == DOCUMENT_TOOL["name"]:
         output = search.execute(call.arguments)
     else:
         output = execute_financial_tool(context, call.name, call.arguments)
+    if trace := current_run.get():
+        result = json.loads(output)
+        trace.tools.append(
+            {
+                "name": name,
+                "error": result.get("error"),
+                "status": result.get("status"),
+            }
+        )
     logger.info(
         "Fundamental tool finished name=%s latency_ms=%d",
-        call.name
-        if call.name in (FINANCIAL_INDICATOR_TOOL["name"], DOCUMENT_TOOL["name"])
-        else "unknown",
+        name,
         (time.perf_counter() - started) * 1000,
     )
     return {
@@ -177,6 +190,12 @@ class FundamentalAgent:
                 input_items.append(_tool_output(request.context, call, search, rejected))
 
         report = search.report if search else None
+        if trace := current_run.get():
+            trace.document_citations = [
+                {"statement": claim.statement, "ids": claim.evidence_ids}
+                for claim in analysis.claims
+                if claim.evidence_ids
+            ]
         claims, limitations = verify_claims(
             metrics,
             analysis,

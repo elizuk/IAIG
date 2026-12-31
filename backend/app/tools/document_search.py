@@ -6,6 +6,7 @@ import logging
 from pydantic import BaseModel, Field, ValidationError
 
 from app.models.schemas import AnalysisContext, RetrievalReport
+from app.observations import current_run
 from app.rag.embeddings import EmbeddingError
 from app.rag.ingestion import IndexingError, IngestionResult, ingest_document
 from app.rag.retriever import QdrantRetriever, RetrievalError
@@ -81,6 +82,9 @@ class DocumentSearch:
             query = DocumentQuery.model_validate_json(arguments).query
         except ValidationError:
             return self._error("invalid_arguments")
+        if trace := current_run.get():
+            record = {"query": query, "executed": False, "passages": []}
+            trace.searches.append(record)
         if self.failure or not self.document:
             return self._error(self.failure or "filing_unavailable")
         key = " ".join(query.casefold().split())
@@ -94,6 +98,8 @@ class DocumentSearch:
                 self.index = ingest_document(self.document)
                 self.report.index_reused = self.index.reused
                 self.report.version = self.index.version
+            if trace:
+                record.update(executed=True, version=self.index.version, reused=self.index.reused)
             rows = QdrantRetriever().search(query, self.index, limit=MAX_PASSAGES)
         except (EmbeddingError, RetrievalError, IndexingError) as exc:
             self.failure = "index_unavailable" if isinstance(exc, IndexingError) else exc.code
@@ -103,6 +109,16 @@ class DocumentSearch:
         filing = self.document.filing
         if any(row.filing != filing for row in rows):
             return self._error("filing_mismatch")
+        if trace:
+            record["passages"] = [
+                {
+                    "rank": rank,
+                    **row.model_dump(
+                        mode="json", include={"score", "section", "text", "evidence", "filing"}
+                    ),
+                }
+                for rank, row in enumerate(rows, 1)
+            ]
         passages = []
         for row in rows:
             evidence = row.evidence

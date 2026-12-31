@@ -13,6 +13,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import DEFAULT_OPENAI_MODEL, get_settings
+from app.observations import current_run
 from app.tools.http import openai_error_code
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class TokenUsage(BaseModel):
     """Token counts reported by the model provider, when available."""
 
     input_tokens: int | None = None
+    cached_input_tokens: int | None = None
     output_tokens: int | None = None
     reasoning_tokens: int | None = None
     total_tokens: int | None = None
@@ -330,6 +332,16 @@ def _log_completion(
     usage: TokenUsage | None,
     code: str | None = None,
 ) -> None:
+    if (trace := current_run.get()) and code != "missing_api_key":
+        trace.completions.append(
+            {
+                "model": model,
+                "prompt_revision": prompt_revision,
+                "latency_ms": latency_ms,
+                "error": code,
+                "usage": usage.model_dump() if usage else {},
+            }
+        )
     logger.log(
         logging.WARNING if code else logging.INFO,
         "OpenAI %s model=%s prompt_revision=%s latency_ms=%s "
@@ -365,8 +377,12 @@ def _token_usage(payload: dict) -> TokenUsage | None:
     reasoning_tokens = None
     if isinstance(details, dict):
         reasoning_tokens = _optional_int(details.get("reasoning_tokens"))
+    inputs = usage.get("input_tokens_details")
     parsed = TokenUsage(
         input_tokens=_optional_int(usage.get("input_tokens")),
+        cached_input_tokens=_optional_int(inputs.get("cached_tokens"))
+        if isinstance(inputs, dict)
+        else None,
         output_tokens=_optional_int(usage.get("output_tokens")),
         reasoning_tokens=reasoning_tokens,
         total_tokens=_optional_int(usage.get("total_tokens")),

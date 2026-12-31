@@ -13,6 +13,7 @@ from app.models.schemas import (
     DataIssue,
     InstrumentIdentity,
 )
+from app.observations import current_run
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
 from app.services.financial_calculator import (
     calculate_annual_pe,
@@ -185,6 +186,8 @@ class CompanySnapshotService:
                     )
                 )
                 return snapshot, None
+            if trace := current_run.get():
+                trace.filing = filing.model_dump(mode="json")
             document = self._sec.get_filing_document(filing)
             verification = document.verify_instrument(listing.ticker)
         except SecFilingsUnavailable as exc:

@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, Field, FiniteFloat
 
 from app.config import get_settings
+from app.observations import current_run
 from app.tools.http import openai_error_code
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class _Row(BaseModel, strict=True):
 
 class _Response(BaseModel):
     data: list[_Row]
+    usage: object = None
 
 
 class OpenAIEmbeddingProvider:
@@ -62,6 +64,8 @@ class OpenAIEmbeddingProvider:
 
     def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         started = time.perf_counter()
+        if trace := current_run.get():
+            trace.embedding_tokens.append(None)
         try:
             response = httpx.post(
                 "https://api.openai.com/v1/embeddings",
@@ -75,7 +79,12 @@ class OpenAIEmbeddingProvider:
                 timeout=30.0,
             )
             response.raise_for_status()
-            rows = _Response.model_validate_json(response.content).data
+            parsed = _Response.model_validate_json(response.content)
+            if trace and isinstance(parsed.usage, dict):
+                tokens = parsed.usage.get("total_tokens", parsed.usage.get("prompt_tokens"))
+                if type(tokens) is int and tokens >= 0:
+                    trace.embedding_tokens[-1] = tokens
+            rows = parsed.data
             rows.sort(key=lambda row: row.index)
             if [row.index for row in rows] != list(range(len(texts))):
                 raise ValueError
