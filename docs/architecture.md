@@ -50,6 +50,14 @@ flowchart TD
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
+### Daily market indicators
+
+The standalone [market calculator](../backend/app/services/market_calculator.py) anchors percentages to the last observed session. Each result references the series Evidence and records its formula, actual dates, closing-price count and availability. Unsupported values remain null with a reason.
+
+Price returns compare two closes. Subtract one, three or twelve calendar months, clamping to month-end, then select the latest close on or up to seven days before that date. The one-year window includes that starting close. Volatility uses the sample standard deviation of consecutive simple returns annualized by √252. Maximum drawdown is the worst percentage change from a running closing peak.
+
+Current drawdown compares the final close with the highest close in the inclusive trailing 364 days. An earlier close can establish coverage but cannot set the high. All three window metrics require coverage at the start, at least 240 closes and no gap over seven calendar days, including across the start boundary. These checks cannot guarantee exchange-calendar completeness. Endpoint returns remain independent of interior gaps.
+
 ### Financial processing
 
 `AnalysisContext` extends `CompanySnapshot` with historical facts and annual performance. One submissions response and one Company Facts payload supply all years. Inspect both `issues` and individual indicator reasons.
