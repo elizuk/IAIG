@@ -106,3 +106,43 @@ def test_verify_filing_instrument_downloads_apple_report_and_preserves_evidence(
     assert result.evidence.accession_number == filing.accession_number
     assert result.evidence.filed_on == filing.filed_on
     assert "contextRef=apple" in (result.evidence.locator or "")
+
+
+def test_shared_equity_and_note_symbols_keep_the_equity_context():
+    # Reduced from the cover of 0001193125-26-323660.
+    def row(key, title, exchange="Nasdaq"):
+        return f"""
+        <ix:nonNumeric name="dei:TradingSymbol" contextRef="{key}">MSFT</ix:nonNumeric>
+        <ix:nonNumeric name="dei:Security12bTitle" contextRef="{key}">{title}</ix:nonNumeric>
+        <ix:nonNumeric name="dei:SecurityExchangeName" contextRef="{key}">{exchange}</ix:nonNumeric>
+        """
+
+    cover = """
+    <ix:nonNumeric name="dei:EntityIncorporationStateCountryCode" contextRef="issuer">
+    Washington</ix:nonNumeric>
+    """ + row("equity", "<span>Common stock, $</span><span>0.00000625</span> par value per share")
+    notes = row("n1", "3.125% Notes due 2028") + row("n2", "2.625% Notes due 2033")
+
+    def verify(html):
+        return sec_edgar.verify_instrument_type(
+            html,
+            ticker="MSFT",
+            accession_number="0001193125-26-323660",
+            filing_url="https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+        )
+
+    result = verify(cover + notes + cover)
+    assert result.status == "confirmed" and result.single_common_class
+    assert result.exchange == "Nasdaq" and result.incorporation_jurisdiction == "Washington"
+    assert "contextRef=equity" in result.evidence.locator
+    assert result.evidence.accession_number == "0001193125-26-323660"
+    for conflict in (
+        row("other", "Class B Common Stock"),
+        row("equity", "Preferred Stock"),
+        row("other", "Depositary Shares"),
+        row("other", "Preferred Stock"),
+        row("other", "3.125% Notes due 2028", "NYSE"),
+        row("other", ""),
+        row("n1", "3.125% Notes due 2028").replace("MSFT", "OTHER"),
+    ):
+        assert verify(cover + notes + conflict).status == "unconfirmed"

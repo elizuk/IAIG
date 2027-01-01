@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
-from app.models.schemas import AnalysisContext
+from app.models.schemas import AnalysisContext, FundamentalAnalysis
+from app.services.claim_verification import metric_lookup, verify_claims
 from app.services.company_snapshot import freshness_issues
 from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
@@ -185,6 +186,32 @@ def test_unverified_instrument_has_no_price_or_facts(snapshot_api, original, rep
     ]
 
 
+def test_snapshot_reuses_the_selected_filing_document(snapshot_api):
+    _, calls, overrides = snapshot_api
+    cover = (FIXTURES / "sec-apple-cover.html").read_text()
+    html = (
+        cover + "<div>Item 1. Business</div><p>Example narrative.</p><div>Item 2. Properties</div>"
+    )
+    overrides[APPLE_FILING] = httpx.Response(200, text=html)
+    snapshot, document = cli.get_company_snapshot_service().gather_with_document("AAPL")
+    assert calls.count(APPLE_FILING) == 1
+    assert document.html == html and "Example narrative" not in snapshot.model_dump_json()
+    assert document.filing.cik == snapshot.company.cik
+    fact = snapshot.financial_facts[0]
+    assert document.filing.accession_number == fact.evidence.accession_number
+    assert document.filing.report_date == fact.period_end
+
+
+@pytest.mark.parametrize(
+    "status,code", [(403, "filing_unavailable"), (200, "unconfirmed_instrument")]
+)
+def test_unusable_cover_withholds_document(snapshot_api, status, code):
+    _, _, overrides = snapshot_api
+    overrides[APPLE_FILING] = httpx.Response(status, text="<html>Unavailable")
+    snapshot, document = cli.get_company_snapshot_service().gather_with_document("AAPL")
+    assert document is None and snapshot.issues[0].code == code
+
+
 def test_provider_failure_preserves_facts_and_cli_returns_partial_json(snapshot_api, capsys):
     _, _, overrides = snapshot_api
     overrides["/v2/aggs/ticker/AAPL/prev"] = httpx.Response(429)
@@ -268,6 +295,26 @@ def valuation(snapshot_api):
     prepare()
     overrides["/stocks/v1/splits"] = httpx.Response(200, json={"status": "OK", "results": []})
     return prepare
+
+
+def test_annual_pe_claim_needs_eps_and_price(valuation):
+    context = cli.get_company_snapshot_service().gather("AAPL")
+    pe = context.annual_pe
+    eps = pe.inputs[0].evidence.evidence_id
+    price = pe.price.evidence.evidence_id
+    metrics = metric_lookup(context)
+    ref = next(k for k, v in metrics.items() if v is pe)
+    analysis = FundamentalAnalysis(summary="Valuation.", selected_metrics=[ref], claims=[])
+    (fact,), limitations = verify_claims(metrics, analysis)
+    assert not limitations
+    assert fact.verification == "verified" and fact.result is pe
+    assert fact.evidence_ids == [eps, price, pe.split_check.evidence.evidence_id]
+    evidence = pe.price.evidence
+    pe.price.evidence = None
+    assert verify_claims(metrics, analysis)[0][0].verification == "unverified"
+    pe.price.evidence = evidence
+    pe.inputs = []
+    assert verify_claims(metrics, analysis)[0][0].verification == "unverified"
 
 
 def test_annual_pe_cli(valuation, capsys):

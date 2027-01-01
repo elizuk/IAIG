@@ -108,11 +108,12 @@ def test_invalid_rows_do_not_block_valid_listings(lookup, caplog):
 
 def test_unavailable_catalog_retries_after_cooldown(lookup, monkeypatch):
     client, responses, requests = lookup
-    responses.insert(0, httpx.Response(503))
+    for _ in range(3):
+        responses.insert(0, httpx.Response(503))
     monkeypatch.setattr(company_catalog, "monotonic", lambda: 10)
     assert resolve(client, "AAPL").status_code == 503
     assert resolve(client, "AAPL").status_code == 503
-    assert len(requests) == 1
+    assert len(requests) == 3
     monkeypatch.setattr(company_catalog, "monotonic", lambda: 71)
     assert resolve(client, "AAPL").status_code == 200
 

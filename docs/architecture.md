@@ -2,9 +2,9 @@
 
 ## Current architecture
 
-IAIG is a modular monolith. FastAPI (port 8000) and the CLI share backend acquisition logic. The CLI runs it in-process. Streamlit (8501) calls only `GET /health` over HTTP. Compose waits for Qdrant (loopback 6333) to become healthy, although startup and acquisition make no Qdrant connections.
+IAIG is a modular monolith. FastAPI and the in-process CLI share acquisition. Streamlit checks only `GET /health`. FastAPI initializes SQLite and the history table. The status route checks SQLite and configuration presence. Compose waits for Qdrant, though acquisition needs neither Qdrant nor an LLM key. See [startup and CLI usage](../README.md#start-with-docker-compose).
 
-FastAPI initializes embedded SQLite and the `AnalysisHistory` table at startup. `GET /api/v1/status` checks SQLite connectivity and reports configuration presence for Qdrant, LLM, embeddings and market data. Acquisition runs on demand without storing snapshots or exposing an analysis endpoint.
+FastAPI and CLI logs share a format. Model calls record settings, [prompt revision](../backend/app/prompts/), latency, available token counts even on validation failure, and safe error codes. Validation diagnostics identify the schema, sanitized field paths and error types. Logs exclude prompts, outputs, credentials and SEC contact headers. LangSmith is deferred.
 
 ### Company acquisition workflow
 
@@ -29,11 +29,13 @@ flowchart TD
 
 ### Technical decisions and trade-offs
 
+- **LLM.** The OpenAI Responses adapter uses the [configured development model](../README.md) for tool calling and structured synthesis. Python handles arithmetic. Requests use medium reasoning, a 4096-token output limit, a 30-second timeout and no temperature or automatic retries. [Initial comparisons](evaluation.md#automated-results) measured latency and token use. Full UC1 quality and [cost](https://developers.openai.com/api/docs/pricing) remain open.
 - **Lookup.** The SEC catalog matches exact ticker, normalized exact name, then whole words. Ambiguous names return candidates for share-class selection. The process cache refreshes on demand after 24 hours, with a 60-second cooldown after failure. Stale matches remain usable after a failed refresh. Misses then report catalog unavailability.
-- **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
+- **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. For a repeated symbol, separate contexts with an explicit coupon, debt title and maturity year can be excluded only on the same exchange. One unambiguous context must remain. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
 - **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
-- **Market price.** Massive supplies a single unadjusted daily bar (`adjusted=false`) to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
-- **Partial results.** Requests run sequentially with timeouts and no general retry. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
+- **Market price.** The snapshot uses Massive's unadjusted close to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
+- **Daily history.** The standalone `get_series` client returns split-adjusted USD closes and optional fractional volume in strictly increasing session order. One Evidence reference covers the requested inclusive range and results. Empty ranges return `None`. Invalid or paginated responses fail. Sessions may be absent, including at either boundary. History is still outside the snapshot.
+- **Partial results.** Requests run sequentially with a 10-second timeout and up to three attempts for timeouts, connection errors and HTTP 429 or 5xx. Authentication failures and invalid payloads are not retried. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
 
 ### Errors and partial results
 
@@ -43,12 +45,14 @@ flowchart TD
 | Catalog unavailable | `503` | JSON error and exit `1` |
 | One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
 | Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
+| Fundamental analysis complete | Not exposed over HTTP | Context plus fundamental finding and exit `0` |
+| Fundamental analysis incomplete, or the LLM is unavailable | Not exposed over HTTP | JSON error or partial finding and exit `1` |
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
 ### Financial processing
 
-`AnalysisContext` extends `CompanySnapshot` for both FastAPI and the CLI. One submissions response and one Company Facts response supply all years. `financial_facts` holds the latest year, `historical_facts` maps earlier reporting dates to facts, and `performance` contains margins and changes. Each `evidence_id` identifies a source location within the run. Consumers should inspect both `issues` and individual indicator reasons. LangGraph does not yet consume this context.
+`AnalysisContext` extends `CompanySnapshot` with historical facts and annual performance. One submissions response and one Company Facts payload supply all years. Inspect both `issues` and individual indicator reasons.
 
 Issues retain their codes and add a category (missing, conflicting, stale or unsupported) and a date where applicable. Relative to the UTC acquisition date, a close older than seven calendar days or a latest fiscal year-end older than 15 months triggers a warning. These thresholds allow for market closures and annual filing delays. Warnings preserve values and alone do not change CLI exit status. Prior comparison years are exempt.
 
@@ -62,7 +66,7 @@ For each year, `calculate_cash_flow(facts, report_date)` subtracts nonnegative P
 
 The latest snapshot returns both indicators in `cash_flow` when Company Facts is available. Missing or conflicting facts produce acquisition issues and a partial CLI result. Missing or nonpositive revenue leaves supported free cash flow intact. Historical normalization exposes the same inputs per date for separate calculation.
 
-`normalize_historical_facts` maps each date to facts and issues. `calculate_historical_performance(history)` returns results newest first. Each date has the two margins from `calculate_profitability(snapshot)`, followed by three changes against the next older date when present. Three dates yield 12 indicators.
+Performance is newest first, with two margins per year and three changes per adjacent pair.
 
 | Indicator | Calculation |
 | --- | --- |
@@ -74,9 +78,7 @@ Margins require matching annual periods and filing references. Comparisons retai
 
 #### Financial health
 
-`normalize_balance_sheet_facts` selects instant observations for the latest annual filing. Only equity may be negative. The snapshot service passes balances, limitations and the selected reporting date to `calculate_financial_health`. Each result requires one supported USD fact per input matching that date, with a common known fiscal year, accession, filing date and filing URL.
-
-`CompanySnapshot.financial_health` contains four results in the order below when Company Facts is available. Otherwise the list is empty. Indicator limitations appear on each affected result and leave acquisition issues and CLI exit codes unchanged.
+Only equity may be negative among latest annual balances. Calculations require one USD fact per input with matching date, known fiscal year, accession, filing date and URL. Without Company Facts, financial health is empty. Individual indicator limitations alone leave acquisition issues and snapshot exit codes unchanged.
 
 | Indicator | Calculation |
 | --- | --- |
@@ -89,41 +91,82 @@ Reported zero debt components count. Missing components block all three debt mea
 
 Operating leases, separate finance leases and combined debt-and-lease tags are excluded to avoid overlap. Embedded leases cannot be isolated. Custom classifications can still leave debt coverage incomplete. See the [verified filing examples](../backend/tests/fixtures/README.md#balance-sheet-verification).
 
+### 10-K document processing
+
+The backend's `gather_with_document` returns the snapshot and the same latest original 10-K used for eligibility and annual normalization. An unavailable or unconfirmed filing yields no document. HTML stays outside CLI and API responses. The [document pipeline](../backend/app/rag/pipeline.py) runs separately on that in-memory document.
+
+BeautifulSoup keeps visible inline XBRL text and table rows. Heading rules extract Item 1 (Business), 1A (Risk Factors) and 7 (Management’s Discussion and Analysis) up to the next item. Missing or unbounded sections are omitted. No usable section raises an error. Repeated headers and contents entries are filtered heuristically. Unusual headings, CSS visibility and complex table layouts can still cause omissions or noise. Treat passages as untrusted text.
+
+Chunks stay within one section and prefer paragraph and sentence breaks at 301–450 words, with 30 words of overlap. Short tails and hard splits are possible. Each chunk carries the filing reference, normalized passage and zero-based section index and word offset. Evidence cites the primary URL, accession, filing date, item and one-based inclusive word range in the extracted body. Stable IDs depend on issuer, accession, item, offset and text.
+
+### 10-K indexing
+
+The backend can explicitly pass the selected document to [`ingest_document`](../backend/app/rag/ingestion.py). OpenAI [`text-embedding-3-small`](https://developers.openai.com/api/docs/guides/embeddings) keeps per-token costs low for English SEC filings and reuses existing HTTP and authentication conventions. The MVP needs no local model service. Requests batch up to 32 passages. The shared Qdrant `documents` collection is created on demand with 1536-dimensional cosine vectors. Incompatible collections fail without replacement.
+
+Each filing has a stable UUID and a vectorless point recording its active version and chunk count. The version covers filing metadata, HTML, embedding provider and model, dimensions, chunk settings and processing revision. Bump that revision when extraction or payload semantics change. Matching versions with a confirmed count skip processing and embedding.
+
+Chunk UUIDs include the version and original chunk ID. Publication follows confirmed writes and an exact count. Interrupted replacements leave the prior version available. Retries may repeat embedding costs. Old and partial points remain stored. The MVP assumes one writer per filing.
+
+### 10-K retrieval
+
+[`QdrantRetriever.search(query, document, limit=5)`](../backend/app/rag/retriever.py) takes a nonblank query, the trusted `IngestionResult` and a limit of 1–10. Pass the result of explicit ingestion after processing changes. Revision 2 fixes inline item references. Search never downloads or reindexes filings.
+
+Before embedding, search checks the published version, vector count and provider/model compatibility. Qdrant filters by document ID, version, filing metadata (including CIK, accession, form and dates) and embedding configuration. Search rechecks publication after ranking and verifies chunk IDs and evidence locators and IDs against the stored payload. Missing, stale, incomplete or malformed data raise errors. A successful search can return an empty list.
+
+Results contain untrusted passages and citations in descending cosine similarity. There is no relevance cutoff. [Human testing](../AGENTS_REPORT.md#human-corrections-and-limits) found topical matches that did not answer the question. Relevance and abstention need further evaluation.
+
 ### Module responsibility map
 
 | Module | Responsibility today |
 | --- | --- |
 | [`app/main.py`](../backend/app/main.py), [`app/config.py`](../backend/app/config.py) | FastAPI entry point, SQLite startup/shutdown and environment settings |
-| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors |
+| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors. The CLI can run fundamental analysis on one gathered snapshot. |
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
+| [`app/tools/http.py`](../backend/app/tools/http.py) | Bounded retries for transient SEC and Massive HTTP failures |
+| [`app/tools/financial_tools.py`](../backend/app/tools/financial_tools.py) | Validated lookup of one calculated indicator from the current analysis context |
 | [`app/tools/sec_edgar.py`](../backend/app/tools/sec_edgar.py) | Read the SEC catalog, recent submissions, selected filing HTML and raw Company Facts. Classify the instrument from filing tags. |
-| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and check for stock splits |
+| [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and adjusted daily history, and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
 | [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
-| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition and placeholder agent outputs |
+| [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
-| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Executable LangGraph scaffold with placeholder findings. It currently accepts a subject and does not receive a snapshot. |
-| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py), [`app/rag/`](../backend/app/rag/) | Interfaces and placeholders for completions, embeddings, ingestion and retrieval |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
+| [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
+| [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
+| [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings, versioned indexing and filing-scoped dense retrieval |
 | [`frontend/app.py`](../frontend/app.py) | Streamlit connectivity screen |
 
 ### Data contracts
 
-Dates serialize as ISO dates and Decimal values as JSON strings. Session, reporting, filing and gathering dates refer to distinct events.
+[Shared schemas](../backend/app/models/schemas.py) serialize dates as ISO dates and Decimals as strings. CIKs retain ten digits. The issuer and exchange listing are distinct. A confirmed cover classification still needs eligibility checks. Price session, fiscal period, filing date and UTC gathering time have different meanings.
 
-| Model | Contract |
-| --- | --- |
-| `CompanyListing`, `CompanyIdentity` | Both carry issuer name and ten-digit SEC CIK with leading zeros. The lookup route returns the listing with ticker and exchange. |
-| `FilingReference` | Form, accession, filing and reporting dates, primary document URL and CIK. |
-| `InstrumentVerification`, `InstrumentIdentity` | Cover classification, title, venue, jurisdiction and evidence. A confirmed title still needs eligibility checks before emitting ticker, exchange and `common_stock`. |
-| `ClosingPrice` | Ticker, positive finite USD close, New York session date and provider evidence without API keys. |
-| `CompanySnapshot`, `DataIssue` | UTC gathering time, issuer, listing, optional verification, instrument and price, annual facts and issues. Issues carry component, code, message and optional metric. |
-| `Evidence` | Source and URL with optional accession, filing date and locator. SEC facts identify Item 8 and the XBRL tag. |
-| `FinancialFact`, `BalanceSheetFact` | Finite USD amount, metric and evidence. Annual facts carry start, end, fiscal year and `FY`. Balances carry `report_date` and fiscal year when known. |
-| `FinancialIndicator` | Metric, formula, unit (`%`, `USD` or `ratio`), candidate facts with evidence and identifiable dates. Point balances use only `period_end`. Comparisons add comparison dates and list current inputs first. Available results have finite Decimal values. Unavailable results have null values and reasons. |
+Evidence IDs identify source locations within the run. SEC facts include accession, filing date, URL, Item 8 and XBRL tag. Indicators retain formulas, units, periods and input evidence even when unavailable. Comparisons list current inputs first. Unavailable results carry a reason and a null value.
+
+### Fundamental prototype
+
+Both Fundamental variants send one compact snapshot with metric names, availability, units and relevant reporting, comparison and market dates. Each analysis maps short aliases (`m01`, …) to canonical keys scoped by CIK, ticker, acquisition time, metric and dates. All turns share the mapping. Schema enums constrain `selected_metrics` and claim-level `metric_refs` (empty arrays when no metrics exist). Python translates aliases before verification and rejects unknown references without guessing periods. Findings retain canonical keys for resolved results. Both variants allow three `get_financial_indicator` calls by metric name for the latest formula, inputs and limitations.
+
+`--fundamental-rag` offers [document search](../backend/app/tools/document_search.py) only for the verified 10-K from `gather_with_document`. The adapter forces that function on the initial eligible turn. The model chooses the question and may request one further search. The first search indexes or reuses the filing. Queries share the same version and duplicates skip embedding. Each returns up to three untrusted passages. The finding retains source locators, version, reuse, call count and limitations without passage text. Missing filings, failed searches, empty matches and missing citations are reported separately.
+
+Budgets span turns. Invalid arguments consume a slot. Each excess call receives `tool_limit` under its own call ID while other permitted calls run. After exhaustion or the turn cap, the agent requests a structured answer without tools. This bounds model requests to four for the baseline and six with retrieval.
+
+Each turn requests strict `FundamentalAnalysis` output alongside tools. With `store=false`, the agent replays all [response items](https://developers.openai.com/api/docs/guides/reasoning/), including encrypted reasoning, before matching tool outputs by call ID. The adapter rejects refusals, incomplete turns and malformed results. Pydantic validates final JSON. Only Python assigns [claim verification](../backend/app/services/claim_verification.py).
+
+Python resolves each distinct selected or cited key against the original objects. Financial facts retain the exact `result`, including available formulas, periods, inputs and evidence. Only the display statement rounds values, using two decimal places, billions for large USD amounts and extra precision for tiny values. Annual P/E includes the dated close, diluted EPS and the split check as supporting metadata.
+
+- `verified` identifies Python-generated financial facts with available results and sources.
+- `unchecked` identifies model prose with valid references. Python derives financial citations. The model must cite returned passage IDs for documentary facts and premises. Relevance, causality and completeness still require review.
+- `unverified` flags absent, ambiguous or unknown references, unsupported claims and unexpected figures. Other valid selections survive.
+
+Selected or cited unavailable indicators share one entry per reason in `fundamental.limitations`. Python replaces qualitative explanations based solely on these indicators with snapshot metadata. They cannot support figures. Data gaps and rejected excess calls make results partial but allow a labeled model summary.
+
+Model statements allow digits only in fiscal year labels supported by cited metrics or retrieved passages. For the selected 10-K, annual facts matching its accession, URL, filing date and reporting end must agree on one fiscal year. The submission year alone is insufficient. This check can flag section numbers and misses numbers written in words.
+
+Unsupported claims or digits in the summary trigger a deterministic fallback with up to four verified results, preferring recent periods across distinct financial areas. Incomplete retrieval or no verified facts also suppress the model summary. Limitations remain visible and the finding stays partial.
 
 ## Target architecture
 
-The [UC1 specification](uc1.md) defines the report. The backend is intended to gather one consistent snapshot per analysis and compute metrics in Python. The existing LangGraph runs Fundamental, Market and Risk in parallel, then Reviewer, then Decision. The target is for those stages to consume shared evidence and produce a sourced report that the application can save and display.
+The Fundamental agent selects and interprets metrics that Python calculates and verifies. Retrieved 10-K passages supply company-specific context. Citation checks establish passage identity but cannot verify the interpretation. Future Reviewer tests will examine [unsupported interpretations and inconsistent conclusions](evaluation.md#where-reasoning-failed).
 
-Relevant filings are intended to be retrieved and indexed on demand. The `LLMProvider` interface and the Qdrant configuration are scaffolding for the future adapters and retrieval pipeline. The provider and model selections remain open.
+The LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Integrating the CLI analysis into that workflow, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).

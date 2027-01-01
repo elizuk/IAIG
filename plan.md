@@ -2,28 +2,13 @@
 
 ## Project scope
 
-Implement UC1: an AI-assisted investment analysis of a single US-incorporated company listed on a US exchange.
-
-The user provides a company name or ticker. The system gathers financial and market data, retrieves relevant company documents, performs a multi-agent analysis, and produces an investment report with verifiable evidence.
-
-### Core principles
-
-- Use one consistent data snapshot per analysis.
-- Perform financial calculations deterministically in Python.
-- Use LLMs for interpretation, reasoning, and synthesis.
-- Support material claims with verifiable evidence.
-- Distinguish facts, interpretations, and scenarios.
-- Preserve partial results when data or providers are unavailable.
-- Distinguish investment risk from assessment uncertainty.
-- Treat external documents as untrusted data.
-- Keep the architecture simple and extensible.
-- Implement and verify one logical increment at a time.
-
-Portfolio monitoring, screening, automated trading, and order execution are outside the TEG MVP.
+Deliver [UC1](docs/uc1.md) using the [shared architecture](docs/architecture.md). Checked items represent implemented or documented work at the stated scope. Live verification is tracked separately.
 
 ### TEG assessment
 
 **Final presentation on January 23, 2027 · 100 points**
+
+Team review needed against the official brief. The table totals 100. Confirm the date, weights and separate pitch and demo timings. No course rubric is tracked here.
 
 | Criterion | Points | Where to demonstrate it |
 | --- | ---: | --- |
@@ -42,7 +27,7 @@ Portfolio monitoring, screening, automated trading, and order execution are outs
 
 Establish the project scope, analytical methodology, and technology decisions.
 
-- [ ] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
+- [x] Explain the target user's problem, the proposed solution and why GenAI adds value to UC1.
 - [x] Define UC1 and its acceptance criteria.
 - [x] Limit UC1 to supported common stocks of US-incorporated companies.
 - [x] Select a modular monolith architecture.
@@ -55,8 +40,8 @@ Establish the project scope, analytical methodology, and technology decisions.
 - [x] Define the investment analysis methodology.
 - [x] Define the required financial metrics.
 - [x] Define investment horizon, risk, attractiveness, and assessment uncertainty criteria.
-- [ ] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
-- [ ] Before Phase 5, justify the embedding model and provider for SEC retrieval.
+- [x] Before Phase 4, justify the LLM and provider choice against tool support, output quality, latency and cost.
+- [x] Justify the [embedding model and provider](docs/architecture.md#10-k-indexing) for SEC retrieval.
 
 **Definition of Done:** The project scope and investment methodology are documented. Technology choices are established before their corresponding implementation phases.
 
@@ -85,8 +70,8 @@ Prepare a shared and reproducible development environment.
 - [x] Configure shared Ruff checks and GitHub Actions CI for offline backend tests, lint, formatting and Compose validation.
 - [x] Verify a successful [GitHub push run](https://github.com/elizuk/IAIG/actions/runs/49119455027).
 - [ ] Confirm CI passes on a pull request without provider credentials.
-- [ ] Verify consistent application logging.
-- [ ] Establish reproducible dependency versions.
+- [x] Verify consistent application logging.
+- [x] Pin direct backend and frontend dependencies. Transitive versions remain unlocked.
 - [ ] Have another team member verify a clean checkout, documented startup and offline tests on their computer. Record the revision, environment and outcome.
 
 **Definition of Done:** Every team member can start the application and execute its automated tests using documented instructions.
@@ -114,7 +99,7 @@ Provide reliable access to real company data without involving an LLM.
 - [x] Prepare provider response fixtures and acquisition tests.
 - [x] Expose the acquisition snapshot through FastAPI.
 - [x] Expose the acquisition snapshot through the JSON CLI.
-- [ ] Implement bounded retries for transient provider errors.
+- [x] Implement bounded retries for transient provider errors.
 
 **Definition of Done:** Given a supported company name or ticker, the system returns a structured acquisition snapshot with dated market data, available financial facts, source references, and data issues.
 
@@ -212,34 +197,38 @@ Build the first analytical workflow using real financial data.
 
 ### Phase 4.1 – LLM Integration
 
-- [ ] Implement the existing LLM provider interface.
-- [ ] Version prompt templates in the repository and track the prompt revision used by each run.
-- [ ] Configure and explain model parameters, including output limits and temperature where supported.
-- [ ] Validate structured model outputs against Pydantic schemas and handle invalid responses.
-- [ ] Handle model errors and timeouts.
-- [ ] Trace model calls, tools, retrieval and agent steps as introduced, preferably with LangSmith. Capture model settings, latency and available token usage without secrets.
-- [ ] Test the provider using mocked responses.
+- [x] Implement the existing LLM provider interface.
+- [x] Version prompt templates in the repository and track the prompt revision used by each run.
+- [x] Configure and explain model parameters, including output limits and temperature where supported.
+- [x] Validate structured model outputs against Pydantic schemas and handle invalid responses.
+- [x] Handle model errors and timeouts.
+- [x] Log model settings, prompt revisions, latency, available token usage and financial tool events without secrets.
+- [ ] Trace full agent and retrieval steps as introduced, preferably with LangSmith.
+- [x] Test the provider using mocked responses.
 
 ### Phase 4.2 – Fundamental Agent
 
-- [ ] Extend the existing AnalysisRequest and agent finding models.
-- [ ] Define structured claims with evidence references.
-- [ ] Implement the Fundamental agent.
-- [ ] Provide access to financial facts and calculated indicators.
-- [ ] Provide access to data quality information.
-- [ ] Demonstrate an LLM selecting a financial tool and using its result in an answer. Validate arguments before executing the call.
-- [ ] Introduce tool-call and execution limits.
-- [ ] Validate structured agent results.
-- [ ] Prevent unsupported numerical claims from being presented as verified facts.
-- [ ] Run the analysis through the CLI.
-- [ ] Test the agent using complete and incomplete data.
+- [x] Extend the existing AnalysisRequest and agent finding models.
+- [x] Define structured claims with evidence references.
+- [x] Implement the Fundamental agent.
+- [x] Provide access to financial facts and calculated indicators.
+- [x] Provide access to data quality information.
+- [x] Verify tool selection and result handling with mocked Responses API turns.
+- [x] Validate financial tool arguments before execution and observe live selection and execution (22 calls in Experiment 2).
+- [ ] Demonstrate use of a specific returned indicator in a live answer. Saved tool traces record name and status without the metric argument or result.
+- [x] Introduce tool-call and execution limits.
+- [x] Validate structured agent results.
+- [x] Resolve selected financial results and derive their citations in [Python](docs/architecture.md#fundamental-prototype).
+- [x] Expose the analysis through the CLI and test with fixed responses.
+- [x] Verify alias resolution against the supplied snapshots in both live Fundamental variants.
+- [x] Test the agent using complete and incomplete data.
 
 ### Phase 4.3 – Baseline
 
-- [ ] Preserve a plain LLM analysis mode.
-- [ ] Preserve the single-agent mode without RAG.
-- [ ] Define a shared evaluation output format.
-- [ ] Prepare initial reference evaluation cases.
+- [x] Preserve a plain LLM analysis mode.
+- [x] Preserve the single-agent mode without RAG.
+- [x] Define the [evaluation record](docs/evaluation.md#shared-output-format).
+- [x] Prepare initial reference evaluation cases.
 
 **Definition of Done:** Given a ticker, the system produces a structured fundamental analysis based on real financial data, calculated indicators, and evidence.
 
@@ -247,44 +236,47 @@ Build the first analytical workflow using real financial data.
 
 ## Phase 5 – Dynamic RAG
 
-Extend the Fundamental agent with on-demand retrieval from company documents.
+The Fundamental agent and original 10-K RAG implementation are frozen for multi-agent development. MVP implementation and initial comparison are complete. Further validation remains open.
 
 ### Phase 5.1 – Document Processing
 
-- [ ] Define document selection rules.
-- [ ] Implement parsing of SEC filing HTML.
-- [ ] Extract relevant sections of the selected 10-K.
-- [ ] Remove irrelevant markup and duplicated content.
-- [ ] Implement document chunking.
-- [ ] Preserve filing sections and source locations.
-- [ ] Define document and chunk metadata.
-- [ ] Test document parsing and chunking.
+- [x] Define [document selection rules and limitations](docs/architecture.md#10-k-document-processing).
+- [x] Implement parsing of SEC filing HTML.
+- [x] Extract Items 1, 1A and 7 of the selected 10-K.
+- [x] Filter hidden markup, contents entries, common page headers and adjacent duplicates.
+- [x] Implement section-aware document chunking.
+- [x] Preserve filing sections and source locations.
+- [x] Define document and chunk metadata.
+- [x] Test document parsing and chunking.
 
 ### Phase 5.2 – Embeddings and Indexing
 
-- [ ] Implement the existing embedding provider interface.
-- [ ] Configure the Qdrant collection.
-- [ ] Implement the document ingestion pipeline.
-- [ ] Generate embeddings and store document chunks.
-- [ ] Use deterministic document and chunk identifiers.
-- [ ] Prevent repeated indexing of unchanged documents.
-- [ ] Handle embedding and indexing failures.
-- [ ] Test ingestion and indexing.
+- [x] Implement the existing embedding provider interface.
+- [x] Configure the Qdrant collection.
+- [x] Implement the document ingestion pipeline.
+- [x] Generate embeddings and store document chunks with fixed provider responses.
+- [x] Use deterministic document and chunk identifiers.
+- [x] Prevent repeated indexing of unchanged documents.
+- [x] Handle embedding and indexing failures.
+- [x] Test ingestion and indexing.
+- [x] Verify live OpenAI embedding generation, Qdrant storage and index reuse in the [AAPL experiment](docs/evaluation.md#preliminary-aapl-retrieval-experiment).
 
 ### Phase 5.3 – Retrieval
 
-- [ ] Implement vector search.
-- [ ] Filter retrieval by CIK, filing date, and document type.
-- [ ] Prevent retrieval from unrelated companies.
-- [ ] Return relevant fragments with source metadata.
-- [ ] Link retrieved fragments to Evidence.
-- [ ] Implement the `search_company_documents` agent tool.
-- [ ] Have the LLM invoke retrieval and ground its answer in cited filing passages.
-- [ ] Expand retrieval to relevant 10-Q filings.
-- [ ] Test retrieval quality and source attribution.
-- [ ] Test resistance to document-based prompt injection.
+- [x] Implement [dense vector search](docs/architecture.md#10-k-retrieval) over a published 10-K.
+- [x] Filter retrieval by CIK, filing date, and document type.
+- [x] Prevent retrieval from unrelated companies, filings and inactive versions.
+- [x] Return similarity-ranked fragments with source metadata.
+- [x] Link retrieved fragments to Evidence and test attribution with fixed vectors.
+- [x] Implement `search_company_documents` and verify `--fundamental-rag` with mocked model turns and local Qdrant.
+- [x] Demonstrate live retrieval and manually check four cited claims in the [pre-refactor AAPL run](docs/evaluation.md#preliminary-aapl-agent-run).
+- [x] Repeat the [paired AAPL trial](docs/evaluation.md#second-aapl-reliability-check) after the financial reference refactor and review the accepted values and cited passages.
+- [x] Observe fiscal labels and deterministic fallbacks live. Confirm annual P/E coverage where applicable in both variants.
+- [x] Confirm a required search in all 12 eligible RAG runs and complete the initial [AI-assisted passage and citation review](docs/evaluation.md#retrieval-and-documentary-support).
+- [ ] Test abstention on unsupported questions across companies.
+- [ ] Test live resistance to document-based prompt injection. Offline checks cover backend permissions and citation scope.
 
-**Definition of Done:** The Fundamental agent independently retrieves relevant passages from company filings, uses them to support its analysis, and cites verifiable document sources.
+**MVP scope.** The agent chooses the question, searches the eligible 10-K and cites retrieved passages. Independent assessment of relevance and interpretation remains in Phase 10.
 
 ---
 
@@ -294,18 +286,19 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 
 ### Phase 6.1 – Additional Market Data
 
-- [ ] Verify available Massive endpoints and subscription limitations.
-- [ ] Retrieve historical daily market prices.
+- [x] Verify Massive daily history access for AAPL (2025-11-27 through 2026-12-31, 274 adjusted bars with volume).
+- [ ] Verify remaining Massive endpoint access and subscription limits.
+- [x] Retrieve historical daily market prices with series-level Evidence and mocked acquisition tests.
 - [ ] Use consistently adjusted prices for historical return calculations.
 - [ ] Calculate selected market performance indicators.
 - [ ] Calculate basic historical volatility.
-- [ ] Retrieve trading volume if available.
+- [x] Retrieve trading volume if available.
 - [ ] Retrieve recent 8-K metadata.
 - [ ] Retrieve relevant recent 8-K documents on demand.
 - [ ] Determine whether an additional news provider is necessary.
-- [ ] Link additional market data and documents to Evidence.
+- [ ] Link remaining market data and documents to Evidence.
 - [ ] Extend the shared AnalysisContext.
-- [ ] Test market data processing.
+- [ ] Test market indicator calculations and snapshot integration.
 
 **Optional:** Integrate an external company news provider.
 
@@ -354,6 +347,8 @@ Enable agent collaboration and produce the final investment report.
 
 ### Phase 7.1 – Deterministic Evidence Validation
 
+Extend the Fundamental prototype checks to the shared workflow and final report.
+
 - [ ] Validate evidence identifiers.
 - [ ] Validate referenced company identities.
 - [ ] Validate numerical claims against available facts and calculated indicators.
@@ -372,7 +367,7 @@ Enable agent collaboration and produce the final investment report.
 - [ ] Identify unsupported interpretations.
 - [ ] Identify material gaps in the analysis.
 - [ ] Produce a structured review result.
-- [ ] Test the Reviewer agent.
+- [ ] Test the Reviewer agent against [observed trend, causality and scope errors](docs/evaluation.md#where-reasoning-failed).
 
 ### Phase 7.3 – Decision Agent
 
@@ -455,29 +450,28 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 ### Phase 10.1 – Evaluation Dataset
 
-- [ ] Define evaluation criteria.
+- [x] Define automated coverage and consistency checks and an exploratory six-criterion rubric.
+- [ ] Agree on independent human scoring criteria for the complete UC1 report.
 - [ ] Prepare representative companies from different industries.
 - [ ] Include profitable and unprofitable companies.
-- [ ] Include incomplete and unavailable data cases.
+- [x] Include incomplete data cases for debt, cash flow and share-class valuation.
 - [ ] Prepare verified reference financial facts and calculations.
 - [ ] Prepare reference document passages and evidence.
 - [ ] Freeze input snapshots and document versions for reproducible comparisons.
 
 ### Phase 10.2 – Comparative Evaluation
 
-- [ ] Evaluate the plain LLM baseline.
-- [ ] Evaluate the single-agent workflow without RAG.
-- [ ] Evaluate the single-agent workflow with RAG.
-- [ ] Evaluate the complete multi-agent workflow with RAG.
-- [ ] Compare factual correctness.
-- [ ] Compare calculation correctness.
-- [ ] Compare source attribution and evidence quality.
-- [ ] Compare risk coverage.
-- [ ] Compare unsupported claims.
-- [ ] Compare report completeness.
-- [ ] Compare execution time and cost.
-- [ ] Compare all four variants on the same frozen cases, preferably in LangSmith. Link results to traces, prompt revisions, model versions and parameters.
-- [ ] Identify limitations and failure patterns.
+- [x] Implement the [three-variant runner](docs/evaluation.md#running-the-experiment) and verify 36 attempts offline.
+- [x] Complete and retain all 36 attempts from [Experiment 1](docs/evaluation.md#experiment-1--initial-comparative-evaluation), including refusals and blocked runs.
+- [x] Separate the plain prompts, constrain financial aliases, require the first eligible search and correct shared-symbol debt handling. Verify offline and repeat the four-company data preflight.
+- [x] Run one live AAPL trial per variant (`20261231T135021005746Z`) with the revised baseline, aliases and first search.
+- [x] Complete [Experiment 2](docs/evaluation.md#experiment-2--revised-comparison) with 36 successful executions. Compare plain, Fundamental and Fundamental + RAG on coverage, failures, latency and token use.
+- [x] Record exploratory AI assessments of factual correctness, completeness, justification, risks, transparency and readability.
+- [ ] Independently evaluate semantic quality, unsupported claims, citation support and abstention with human judges.
+- [ ] Check calculation correctness against external reference figures beyond the preliminary Apple checks.
+- [ ] Compare monetary costs with dated prices.
+- [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
+- [ ] Identify remaining limitations and failure patterns in the complete workflow.
 
 ### Phase 10.3 – Reliability and Security
 
@@ -498,8 +492,9 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [x] Document the investment methodology in [UC1](docs/uc1.md#methodology-and-evaluation).
 - [ ] Document agent responsibilities and available tools.
 - [ ] Document data providers and known limitations.
-- [ ] Document the RAG pipeline.
-- [ ] Document the evaluation methodology and results.
+- [x] Document the original 10-K RAG pipeline.
+- [x] Document the first two comparisons and their limitations.
+- [ ] Document the final multi-agent evaluation.
 - [ ] Prepare startup and configuration instructions.
 - [ ] Check coding-agent instructions and configuration against the repository and audit [AGENTS_REPORT.md](AGENTS_REPORT.md) for accurate usage, corrections and verification claims.
 - [ ] Rehearse a five-minute business pitch covering the user problem, solution, value and limitations.
@@ -512,6 +507,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 ## Future Extensions – Outside the TEG MVP
 
+- Extend document retrieval to relevant 10-Q filings.
 - Quarterly and trailing-twelve-month financial metrics.
 - Additional currencies and international markets.
 - Sector-specific financial analysis.
