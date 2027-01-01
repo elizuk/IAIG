@@ -11,6 +11,7 @@ ACTIVE_PROMPTS = {
     "plain_analysis": 2,
     "fundamental_analysis": 9,
     "market_analysis": 3,
+    "risk_analysis": 1,
     "fundamental_rag": 5,
 }
 

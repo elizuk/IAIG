@@ -48,14 +48,14 @@ flowchart TD
 | Catalog unavailable | `503` | JSON error and exit `1` |
 | One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
 | Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
-| Fundamental or Market finding complete with no acquisition issues beyond freshness warnings | Not exposed over HTTP | Context plus finding and exit `0` |
+| Standalone agent finding complete with no acquisition issues beyond freshness warnings | Not exposed over HTTP | Context plus finding and exit `0` |
 | Incomplete acquisition, partial or unavailable finding, or model failure | Not exposed over HTTP | Context plus finding or JSON error and exit `1` |
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
 ### Daily market indicators
 
-Both acquisition methods default to `include_market_history=False`. The CLI enables history for `--market-history` and `--market`. After financial processing, a verified instrument and observed close allow one 400-calendar-day series request ending on that session, even if Company Facts failed. The ticker, currency, adjustment flag, final session and exact closing value must agree with the expected basis and observed price. Different adjustment bases can explain a price mismatch. Conflicts, empty history and provider failures add a market issue without changing the close or annual P/E.
+Both acquisition methods default to `include_market_history=False`. The CLI enables history for `--market-history`, `--market` and `--risk`. After financial processing, a verified instrument and observed close allow one 400-calendar-day series request ending on that session, even if Company Facts failed. The ticker, currency, adjustment flag, final session and exact closing value must agree with the expected basis and observed price. Different adjustment bases can explain a price mismatch. Conflicts, empty history and provider failures add a market issue without changing the close or annual P/E.
 
 `AnalysisContext.market_indicators` defaults to an empty list. Consistent history produces six results sharing series Evidence, even when some have insufficient data. These limitations stay on each indicator. Raw bars remain internal. Financial tools and Fundamental inputs are unchanged.
 
@@ -135,7 +135,7 @@ Results contain untrusted passages and citations in descending cosine similarity
 | Module | Responsibility today |
 | --- | --- |
 | [`app/main.py`](../backend/app/main.py), [`app/config.py`](../backend/app/config.py) | FastAPI entry point, SQLite startup/shutdown and environment settings |
-| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors. The CLI can run fundamental analysis on one gathered snapshot. |
+| [`app/api/routes.py`](../backend/app/api/routes.py), [`app/cli.py`](../backend/app/cli.py) | HTTP and console inputs, output serialization and mapping of application errors. Standalone agent execution is CLI-only. |
 | [`app/services/company_catalog.py`](../backend/app/services/company_catalog.py) | Process-local SEC catalog cache and ticker/name matching |
 | [`app/services/company_snapshot.py`](../backend/app/services/company_snapshot.py) | Select one listing, verify eligibility, gather data and assemble the snapshot |
 | [`app/tools/http.py`](../backend/app/tools/http.py) | Bounded retries for transient SEC and Massive HTTP failures |
@@ -147,7 +147,7 @@ Results contain untrusted passages and citations in descending cosine similarity
 | [`app/services/market_calculator.py`](../backend/app/services/market_calculator.py) | Price returns, historical volatility and closing-price drawdowns |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
-| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Fundamental and Market can independently interpret an `AnalysisContext`. The LangGraph scaffold still passes only a subject. Risk, Reviewer and Decision remain placeholders. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Fundamental, Market and Risk independently interpret an `AnalysisContext`. The LangGraph scaffold still passes only a subject. Reviewer and Decision remain placeholders. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
 | [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings, versioned indexing and filing-scoped dense retrieval |
@@ -195,11 +195,15 @@ The summary must repeat an unchecked interpretation citing market or P/E evidenc
 
 Each supported area needs an `unchecked` interpretation citing a return for performance, volatility or drawdown for market risk, or annual P/E together with revenue growth, net income change or operating margin for valuation. One interpretation can cover several areas. Facts and scenarios do not count. Omissions make the finding partial. These checks establish reference coverage only. They cannot establish whether the reasoning follows from the cited metrics.
 
-### Risk contracts
+### Standalone Risk agent
+
+The [Risk agent](../backend/app/agents/risk_agent.py) uses up to 16 observations covering operating trends, cash flow, liquidity, leverage, annual P/E, volatility and closing drawdowns. With an eligible original 10-K the first search is required and a second is optional. Only document search is offered, with three passages per search and at most three model requests. Without a filing the agent can use metrics alone. Without supported indicators it can use filing evidence alone.
 
 `RiskAnalysis` accepts up to five ordered exposures or an empty list. Each interpretation and optional scenario carries its own metric aliases and passage IDs. After alias resolution, `verify_risks` returns shared metric facts, ordered `RiskItem` entries and limitations for `RiskFinding`. Business and external interpretations require a retrieved passage. Financial and market interpretations can rely on metrics alone.
 
 Reviewer and Decision should use only `verified` facts. Consider an assessment only with an `unchecked` interpretation and a scenario only when both statements are `unchecked`. These judgments still need semantic review. `UNKNOWN` means an identified exposure has uncertain downside materiality. Missing data alone belongs in limitations. An omitted interpretation removes its risk. An `unverified` interpretation remains inspectable without its scenario and cannot support a summary. A rejected scenario leaves its interpretation intact. Decision assigns overall investment risk.
+
+Python copies the first unchecked interpretation into the labelled summary. Relevant data gaps, rejected statements or incomplete retrieval make a usable finding `partial`. Missing context or no usable evidence skips the model. Both cases and an analysis without supported risks return `unavailable`. Check both finding and retrieval limitations.
 
 ## Target architecture
 

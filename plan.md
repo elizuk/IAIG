@@ -319,14 +319,12 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 
 ### Phase 6.3 – Risk Agent
 
-- [ ] Define financial, business, market, and external risk categories.
-- [ ] Provide access to relevant financial and market indicators.
-- [ ] Provide access to risk factors from SEC filings.
-- [ ] Implement structured risk analysis.
-- [ ] Identify material downside factors and uncertainties.
-- [ ] Distinguish identified risks from missing information.
-- [ ] Require evidence for material claims.
-- [ ] Test the Risk agent.
+- [x] Define financial, business, market, and external risk categories.
+- [x] Provide bounded financial and market indicators and on-demand 10-K search.
+- [x] Implement [standalone Risk analysis](docs/architecture.md#standalone-risk-agent) with ordered exposures, individual assessments and conditional scenarios.
+- [x] Check evidence for each statement and separate missing information from identified risks.
+- [x] Test `--risk`, retrieval budgets, verification and abstention offline.
+- [ ] Evaluate Risk v1 live. Review company-specific downside factors, materiality, uncertainty, retrieval relevance and support for scenarios.
 
 ### Phase 6.4 – Workflow Integration
 
@@ -462,6 +460,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Include profitable and unprofitable companies.
 - [x] Include incomplete data cases for debt, cash flow and share-class valuation.
 - [ ] Prepare verified reference financial facts and calculations.
+- [ ] Before final evaluation, revisit [financial gaps](docs/evaluation.md#filing-checks-after-experiment-1) against original SEC facts and filings. Check alternative XBRL representations for missing `ShortTermBorrowings` across AAPL, MSFT, NVDA and GOOGL, qualifying NVDA capex for FCF and its margin, and class-specific GOOGL EPS for annual P/E. Avoid overlapping debt and unsupported share-class assumptions. Keep unjustified values unavailable. Regression-test corrections and repeat the four-company preflight.
 - [ ] Prepare reference document passages and evidence.
 - [ ] Freeze input snapshots and document versions for reproducible comparisons.
 

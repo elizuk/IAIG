@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**CLI prototypes.** Offline tests cover plain LLM, [Market analysis](docs/architecture.md#standalone-market-agent) and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live grounding, multi-agent reports and saved history remain open.
+**CLI prototypes.** Offline tests cover plain LLM, [Market](docs/architecture.md#standalone-market-agent), [Risk](docs/architecture.md#standalone-risk-agent) and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live Risk evaluation, multi-agent reports and saved history remain open.
 
 ## Documentation
 
@@ -27,7 +27,7 @@ Startup, health checks and automated backend tests require no provider credentia
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
 | `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Model modes use `openai`, an OpenAI key and the development default `gpt-6-luna`. Model calls incur API charges. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Only `--fundamental-rag` can trigger paid filing and query embeddings from the CLI. Use `openai`, `text-embedding-3-small` and the same `LLM_API_KEY`. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | `--fundamental-rag` and `--risk` can trigger paid filing and query embeddings. Use `openai`, `text-embedding-3-small` and the same `LLM_API_KEY`. |
 | `QDRANT_URL` | For host access to Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
@@ -93,13 +93,14 @@ docker compose config --quiet
 
 ## CLI and API verification
 
-With the live provider settings configured, run from `backend/`.
+For `--risk` and `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root and configure the host Qdrant URL above. With live provider settings configured, run from `backend/`.
 
 ```bash
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
 python -m app.cli AAPL --market-history
 python -m app.cli AAPL --market
+python -m app.cli AAPL --risk
 python -m app.cli AAPL --fundamental
 python -m app.cli AAPL --fundamental-rag
 python -m app.cli AAPL --plain
@@ -109,7 +110,9 @@ python -m app.cli AAPL --plain
 
 `--market` gathers that snapshot once and runs only the Market agent. The JSON contains `context` and `market`. Check `market.status`, `summary`, `claims` and any `limitations`. Partial and unavailable findings remain in the output with exit code `1`. All CLI modes are mutually exclusive.
 
-`--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. For `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root. Check `fundamental.retrieval` for search calls, index reuse, sources and limitations.
+`--risk` returns `context` and `risk` from one snapshot with market history and eligible 10-K search. Inspect `risk.risks` in priority order, statement verification, shared facts in `risk.claims`, `risk.limitations` and `risk.retrieval`. An empty result gives no assurance of safety.
+
+`--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. Check `fundamental.retrieval` after `--fundamental-rag` for search calls, index reuse, sources and limitations.
 
 In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. For UTF-8 capture on Windows, set `PYTHONIOENCODING=utf-8`.
 
