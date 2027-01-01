@@ -22,6 +22,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("query", help="US-listed company name or ticker")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument(
+        "--market-history",
+        action="store_true",
+        help="Include historical market indicators in the snapshot",
+    )
+    modes.add_argument(
         "--fundamental",
         action="store_true",
         help="Run the single-agent fundamental baseline without RAG",
@@ -44,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         service = get_company_snapshot_service()
         if args.fundamental_rag:
             snapshot, document = service.gather_with_document(args.query)
+        elif args.market_history:
+            snapshot = service.gather(args.query, include_market_history=True)
         else:
             snapshot = service.gather(args.query)
     except SnapshotLookupError as exc:

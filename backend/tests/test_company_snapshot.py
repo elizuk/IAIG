@@ -1,7 +1,8 @@
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -9,13 +10,13 @@ from fastapi.testclient import TestClient
 
 from app import cli
 from app.main import app
-from app.models.schemas import AnalysisContext, FundamentalAnalysis
+from app.models.schemas import AnalysisContext, Evidence, FundamentalAnalysis
 from app.services.claim_verification import metric_lookup, verify_claims
 from app.services.company_snapshot import freshness_issues
 from app.services.financial_calculator import calculate_annual_pe
 from app.services.company_catalog import CompanyCatalog
 from app.services.company_snapshot import CompanySnapshotService, get_company_snapshot_service
-from app.tools.market_data import MarketDataClient
+from app.tools.market_data import MarketDataClient, MarketDataUnavailable, MarketPoint, MarketSeries
 from app.tools.sec_edgar import SecEdgarClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -295,6 +296,122 @@ def valuation(snapshot_api):
     prepare()
     overrides["/stocks/v1/splits"] = httpx.Response(200, json={"status": "OK", "results": []})
     return prepare
+
+
+@pytest.fixture
+def history(monkeypatch, valuation):
+    start, end = date(2025, 11, 5), date(2026, 12, 9)
+    days = (start + timedelta(days=i) for i in range(400))
+    series = MarketSeries(
+        ticker="AAPL",
+        start=start,
+        end=end,
+        adjusted=True,
+        points=[
+            MarketPoint(session_date=d, close=Decimal("352.27")) for d in days if d.weekday() < 5
+        ],
+        evidence=Evidence(source="Massive", url="https://example.com/history", locator="results"),
+    )
+    get_series = Mock(return_value=series)
+    monkeypatch.setattr(MarketDataClient, "get_series", get_series)
+    return get_series
+
+
+def test_market_history_cli(history, capsys):
+    assert cli.main(["AAPL"]) == 0
+    default = json.loads(capsys.readouterr().out)
+    assert default["market_indicators"] == []
+    history.assert_not_called()
+    assert cli.main(["Apple Inc.", "--market-history"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    history.assert_called_once_with("AAPL", date(2025, 11, 5), date(2026, 12, 9))
+    assert data["annual_pe"]["status"] == "available"
+    assert data["annual_pe"] == default["annual_pe"]
+    assert data["closing_price"] == default["closing_price"]
+    assert len(data["market_indicators"]) == 6
+    for result in data["market_indicators"]:
+        assert result["status"] == "available" and Decimal(result["value"]) == 0
+        assert result["period_start"] and result["period_end"] == "2026-12-09"
+        assert result["formula"] and result["observations"] >= 2
+        assert result["evidence"] == history.return_value.evidence.model_dump(mode="json")
+    assert "points" not in json.dumps(data)
+
+
+@pytest.mark.parametrize("mode", ["--plain", "--fundamental", "--fundamental-rag"])
+def test_market_history_is_snapshot_only(mode):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["AAPL", "--market-history", mode])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "path,code",
+    [(APPLE_FILING, "filing_unavailable"), ("/v2/aggs/ticker/AAPL/prev", "access_denied")],
+)
+def test_history_requires_verified_instrument_and_price(snapshot_api, history, path, code):
+    snapshot_api[2][path] = httpx.Response(403)
+    snapshot = cli.get_company_snapshot_service().gather("AAPL", include_market_history=True)
+    history.assert_not_called()
+    assert snapshot.market_indicators == []
+    assert [i.code for i in snapshot.issues if i.category != "stale"] == [code]
+
+
+def test_short_history_without_company_facts(snapshot_api, history):
+    snapshot_api[2]["/api/xbrl/companyfacts/CIK0000320193.json"] = httpx.Response(403)
+    series = history.return_value
+    series.points = series.points[-30:]
+    snapshot, document = cli.get_company_snapshot_service().gather_with_document(
+        "AAPL", include_market_history=True
+    )
+    assert document and snapshot.annual_pe.value is None
+    assert [i.code for i in snapshot.issues if i.category != "stale"] == [
+        "company_facts_unavailable"
+    ]
+    assert len(snapshot.market_indicators) == 6
+    for result in snapshot.market_indicators:
+        assert result.evidence is series.evidence
+        if result.metric == "price_return_1m":
+            assert result.value == 0
+        else:
+            assert result.status == "unavailable" and result.reason
+
+
+@pytest.mark.parametrize(
+    "case,code",
+    [
+        ("empty", "no_market_history"),
+        ("failure", "rate_limited"),
+        ("ticker", "conflicting_market_history"),
+        ("session", "conflicting_market_history"),
+        ("price", "conflicting_market_history"),
+    ],
+)
+def test_history_issue_preserves_financial_snapshot(history, case, code):
+    service = cli.get_company_snapshot_service()
+    original = service.gather("AAPL")
+    series = history.return_value
+    if case == "empty":
+        history.return_value = None
+    elif case == "failure":
+        history.side_effect = MarketDataUnavailable(code, "Massive rate limit was reached.")
+    elif case == "ticker":
+        series.ticker = "OTHER"
+    elif case == "session":
+        series.points.pop()
+    else:
+        series.points[-1].close += Decimal("0.0001")
+    snapshot = service.gather("AAPL", include_market_history=True)
+    history.assert_called_once()
+    assert snapshot.market_indicators == []
+    assert snapshot.closing_price == original.closing_price
+    assert snapshot.financial_facts == original.financial_facts
+    assert snapshot.indicators() == original.indicators()
+    assert snapshot.annual_pe.status == "available"
+    issue = snapshot.issues[-1]
+    assert issue.component == "market" and issue.code == code
+    assert issue.category == ("conflicting" if code == "conflicting_market_history" else "missing")
+    if case == "failure":
+        assert "rate limit" in issue.message
 
 
 def test_annual_pe_claim_needs_eps_and_price(valuation):

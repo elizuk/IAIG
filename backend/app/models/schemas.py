@@ -250,6 +250,29 @@ class AnnualPE(FinancialIndicator):
     split_check: SplitCheck | None = None
 
 
+MarketMetric = Literal[
+    "price_return_1m",
+    "price_return_3m",
+    "price_return_1y",
+    "annualized_volatility_1y",
+    "max_drawdown_1y",
+    "drawdown_from_52w_high",
+]
+
+
+class MarketIndicator(BaseModel):
+    metric: MarketMetric
+    value: Decimal | None = Field(allow_inf_nan=False)
+    unit: Literal["%"] = "%"
+    period_start: date | None
+    period_end: date | None
+    observations: int
+    formula: str
+    evidence: Evidence
+    status: Literal["available", "unavailable"]
+    reason: str | None = None
+
+
 class DataIssue(BaseModel):
     component: Literal["instrument", "market", "financials"]
     code: str
@@ -266,6 +289,7 @@ class DataIssue(BaseModel):
             "ambiguous_filing",
             "conflicting_facts",
             "conflicting_periods",
+            "conflicting_market_history",
             "invalid_response",
         }:
             return "conflicting"
@@ -294,10 +318,11 @@ FinancialResult = AnnualPE | FinancialIndicator | FinancialFact | BalanceSheetFa
 
 
 class AnalysisContext(CompanySnapshot):
-    """The latest snapshot plus earlier annual facts and all annual performance results."""
+    """The snapshot with annual comparisons and optional market indicators."""
 
     historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
     performance: list[FinancialIndicator] = Field(default_factory=list)
+    market_indicators: list[MarketIndicator] = Field(default_factory=list)
 
     def indicators(self) -> list[FinancialIndicator]:
         results = [*self.performance, *self.financial_health, *self.cash_flow]

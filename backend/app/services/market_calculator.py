@@ -6,34 +6,9 @@ from datetime import date, timedelta
 from decimal import Context, Decimal, DecimalException, localcontext
 from itertools import pairwise
 from statistics import stdev
-from typing import Literal
 
-from pydantic import BaseModel, Field
-
-from app.models.schemas import Evidence
+from app.models.schemas import MarketIndicator, MarketMetric
 from app.tools.market_data import MarketPoint, MarketSeries
-
-MarketMetric = Literal[
-    "price_return_1m",
-    "price_return_3m",
-    "price_return_1y",
-    "annualized_volatility_1y",
-    "max_drawdown_1y",
-    "drawdown_from_52w_high",
-]
-
-
-class MarketIndicator(BaseModel):
-    metric: MarketMetric
-    value: Decimal | None = Field(allow_inf_nan=False)
-    unit: Literal["%"] = "%"
-    period_start: date | None
-    period_end: date | None
-    observations: int
-    formula: str
-    evidence: Evidence
-    status: Literal["available", "unavailable"]
-    reason: str | None = None
 
 
 def _months_before(end: date, months: int) -> date:

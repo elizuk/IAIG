@@ -23,8 +23,11 @@ flowchart TD
     Eligible -->|"Yes"| Market["Massive previous-day close by ticker"]
     Market --> Facts["SEC Company Facts by CIK"]
     Facts -->|"Payload available"| Normalize["Calculate annual performance and latest indicators, checking splits for eligible P/E inputs"]
-    Facts -->|"Request or validation failed"| Output["Return AnalysisContext with available data and issues"]
-    Normalize --> Output
+    Facts -->|"Request or validation failed"| History{"History requested and close available?"}
+    Normalize --> History
+    History -->|"Yes"| Daily["Check adjusted daily history and calculate supported indicators"]
+    History -->|"No"| Output["Return AnalysisContext with available data and issues"]
+    Daily --> Output
 ```
 
 ### Technical decisions and trade-offs
@@ -34,7 +37,7 @@ flowchart TD
 - **Eligibility.** The latest original `10-K` in recent submissions must confirm common stock, ticker, exchange and incorporation in a US state or DC. For a repeated symbol, separate contexts with an explicit coupon, debt title and maturity year can be excluded only on the same exchange. One unambiguous context must remain. Nasdaq spelling and US tier variants are accepted. Nasdaq BX and Stockholm remain distinct. Renames, unfamiliar venues and missing cover tags can prevent verification.
 - **Annual P/E.** `annual_pe.inputs` retains positive or nonpositive `EarningsPerShareDiluted` in `USD/shares` from the selected 10-K. Only positive EPS and an explicitly unadjusted USD close on or after filing qualify. We require one plain common-stock or common-shares title on the cover, allowing other listings only for identifiable debt. This checks registered listings and cannot independently identify unlisted classes. [Massive split history](https://massive.com/docs/rest/stocks/corporate-actions/splits) must show no events from fiscal year-end through the close, inclusive. Splits, stock dividends or incomplete evidence suppress the multiple without changing other results. No EPS restatement or older filing fallback is attempted.
 - **Market price.** The snapshot uses Massive's unadjusted close to preserve the quoted price. The New York session parser handles prior-evening 9 p.m. timestamps from the December 7, 2026 session onward. There is no independent exchange calendar, official-close check or freshness guarantee.
-- **Daily history.** The standalone `get_series` client returns split-adjusted USD closes and optional fractional volume in strictly increasing session order. One Evidence reference covers the requested inclusive range and results. Empty ranges return `None`. Invalid or paginated responses fail. Sessions may be absent, including at either boundary. History is still outside the snapshot.
+- **Daily history.** `get_series` returns split-adjusted USD closes and optional fractional volume in strictly increasing session order. One Evidence reference covers the requested inclusive range and results. Empty ranges return `None`. Invalid or paginated responses fail. Sessions may be absent, including at either boundary.
 - **Partial results.** Requests run sequentially with a 10-second timeout and up to three attempts for timeouts, connection errors and HTTP 429 or 5xx. Authentication failures and invalid payloads are not retried. A handled market error still allows SEC Company Facts retrieval by CIK. Financial failure preserves any price. Consumers must inspect snapshot issues even after HTTP success.
 
 ### Errors and partial results
@@ -51,6 +54,10 @@ flowchart TD
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
 ### Daily market indicators
+
+Both acquisition methods default to `include_market_history=False`. Only the CLI snapshot mode exposes this option through `--market-history`. After financial processing, a verified instrument and observed close allow one 400-calendar-day series request ending on that session, even if Company Facts failed. The ticker, currency, adjustment flag, final session and exact closing value must agree with the expected basis and observed price. Different adjustment bases can explain a price mismatch. Conflicts, empty history and provider failures add a market issue without changing the close or annual P/E.
+
+`AnalysisContext.market_indicators` defaults to an empty list. Consistent history produces six results sharing series Evidence, even when some have insufficient data. These limitations stay on each indicator. Raw bars remain internal. Financial tools and Fundamental inputs are unchanged.
 
 The standalone [market calculator](../backend/app/services/market_calculator.py) anchors percentages to the last observed session. Each result references the series Evidence and records its formula, actual dates, closing-price count and availability. Unsupported values remain null with a reason.
 
@@ -137,6 +144,7 @@ Results contain untrusted passages and citations in descending cosine similarity
 | [`app/tools/market_data.py`](../backend/app/tools/market_data.py) | Validate the unadjusted close and adjusted daily history, and check for stock splits |
 | [`app/services/financial_facts.py`](../backend/app/services/financial_facts.py) | Normalize annual, historical and point-in-time SEC facts |
 | [`app/services/financial_calculator.py`](../backend/app/services/financial_calculator.py) | Cash flow, financial health, annual P/E, profitability and historical performance |
+| [`app/services/market_calculator.py`](../backend/app/services/market_calculator.py) | Price returns, historical volatility and closing-price drawdowns |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
 | [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |

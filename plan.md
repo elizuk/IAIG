@@ -297,9 +297,10 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [ ] Retrieve relevant recent 8-K documents on demand.
 - [ ] Determine whether an additional news provider is necessary.
 - [ ] Link remaining market data and documents to Evidence.
-- [ ] Extend the shared AnalysisContext.
+- [x] Extend the shared AnalysisContext with optional market indicators.
 - [x] Test market indicator calculations offline.
-- [ ] Test snapshot integration and validate market indicators live.
+- [x] Test market indicator snapshot integration and CLI opt-in offline.
+- [ ] Validate market indicators live.
 
 **Optional:** Integrate an external company news provider.
 

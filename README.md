@@ -98,10 +98,13 @@ With the live provider settings configured, run from `backend/`.
 ```bash
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
+python -m app.cli AAPL --market-history
 python -m app.cli AAPL --fundamental
 python -m app.cli AAPL --fundamental-rag
 python -m app.cli AAPL --plain
 ```
+
+`--market-history` requests 400 calendar days of Massive history ending on the observed close session. Inspect `market_indicators` for six dated results and individual limitations, and `issues` for acquisition failures or conflicts. This snapshot option cannot be combined with the analysis modes.
 
 `--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. For `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root. Check `fundamental.retrieval` for search calls, index reuse, sources and limitations.
 

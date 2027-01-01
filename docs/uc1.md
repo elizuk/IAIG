@@ -50,7 +50,7 @@ Use fundamental analysis supported by market analysis and risk assessment. Focus
 | Valuation | P/E from the observed share price divided by the latest available annual diluted EPS, using compatible share-class and split-adjustment bases. This annual multiple is distinct from trailing-twelve-month P/E and alone supports no valuation judgment or recommendation. |
 | Market and business outlook | One-month, three-month and one-year price returns, annualized volatility, maximum drawdown and distance from the 52-week closing high. Use SEC filings to assess the business model, growth opportunities, competitive position, material events and risks. |
 
-The [market calculator](architecture.md#daily-market-indicators) uses split-adjusted closes. Price returns exclude reinvested dividends. Closing-price drawdowns can miss intraday losses. These indicators are pending snapshot integration.
+The [optional market indicators](architecture.md#daily-market-indicators) in the CLI snapshot use split-adjusted closes. Price returns exclude reinvested dividends. Closing-price drawdowns can miss intraday losses.
 
 ### Qualitative assessment
 
