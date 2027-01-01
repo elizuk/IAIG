@@ -83,7 +83,7 @@ def respond(
     assert len(provider.method_calls) == 1
     call = provider.complete_structured.call_args
     messages, schema = call.args
-    assert call.kwargs["prompt_revision"] == "uc1_system@v1+market_analysis@v2"
+    assert call.kwargs["prompt_revision"] == "uc1_system@v1+market_analysis@v3"
     payload = json.loads(messages[1].content.split("AnalysisContext:\n")[1])
     return result, payload, schema.model_json_schema()
 
