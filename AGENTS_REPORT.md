@@ -22,6 +22,8 @@ Codex was particularly helpful with the repetitive work involved in testing exte
 
 It was useful to be able to give Codex a specific failure and ask it to reproduce it. For instance, when we found page numbers mixed into the text of Amazon’s annual report, we could ask for a filter and check that it still kept numbers from financial tables.
 
+We found that [testing prompts](docs/evaluation.md#standalone-market-agent) was a relatively inexpensive way to improve the application compared with changing its architecture. Our longer Market prompt gave more precise guidance and asked the model to apply methodological rules silently. Across four companies, input tokens rose about 15.1%, but output tokens fell 13.6%, total tokens fell 1.3% and interpretations used 14.4% fewer words. Our exploratory review found clearer links between figures, more company-specific reasoning and less repetition. Clearer instructions may reduce unnecessary prose and reasoning, but we changed content and structure together, so we can’t credit length alone. For other agents, we’d test answer quality, total tokens and the context passed on to later agents before trying to shorten a prompt.
+
 ## Problems and limitations
 
 During longer sessions, Codex sometimes lost sight of the original project goal. One early proposal asked users for their investment horizon and risk tolerance. Our [use case](docs/uc1.md) requires just a company name or ticker. The application should suggest a horizon and assess the investment’s risk. We had to restate that distinction and remind Codex of earlier design decisions and the TEG assessment criteria.

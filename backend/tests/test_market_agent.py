@@ -216,9 +216,11 @@ def test_invented_and_canonical_keys_are_rejected(context, reference):
     assert result.claims[-1].statement not in result.summary
 
 
-@pytest.mark.parametrize("summary", ["Returns reached 99%.", "The shares are definitely cheap."])
+@pytest.mark.parametrize(
+    "summary", ["Returns reached 99%.", "The shares are definitely cheap.", "Below a 52-week high."]
+)
 def test_uncited_summary_is_withheld(context, summary):
-    result, _, _ = respond(context, ["m02"], summary=summary)
+    result, _, _ = respond(context, ["m02", "m07"], summary=summary)
     assert result.status == "partial" and summary not in result.summary
 
 
@@ -227,6 +229,64 @@ def test_model_figures_do_not_replace_python_facts(context):
     assert result.status == "partial" and "99" not in result.summary
     assert result.claims[0].result.value == 0
     assert result.claims[-1].verification == "unverified"
+
+
+@pytest.mark.parametrize("label", ["52-week high", "52-week closing high", "52-WEEK HIGH"])
+def test_high_label_retains_risk_coverage_and_grounded_summary(context, label):
+    # Regression fixture based on the recorded NVDA interpretation, with a synthetic summary.
+    statement = (
+        "Substantial historical volatility coincided with a severe maximum drawdown, "
+        f"and the price remains substantially below its {label}."
+    )
+    result, _, _ = respond(
+        context,
+        ["m05", "m06", "m07"],
+        statement,
+        extra=[interpretation(["m02", "m08", "m09"])],
+    )
+    risk = result.claims[-2]
+    assert risk.verification == "unchecked"
+    assert risk.evidence_ids == [context.market_indicators[-1].evidence.evidence_id]
+    assert result.status == "complete" and statement in result.summary
+
+
+@pytest.mark.parametrize(
+    "ref,text",
+    [
+        ("m06", "Below the 52-week high."),
+        ("m99", "Below the 52-week high."),
+        ("m07", "Below the 53-week high."),
+        ("m07", "Below the 152-week high."),
+        ("m07", "Below the 52-week highs."),
+        ("m07", "Down 5% from the 52-week high."),
+        ("m07", "At $100, below the 52-week closing high."),
+    ],
+)
+def test_high_label_does_not_authorize_other_numbers_or_references(context, ref, text):
+    result, _, _ = respond(context, [ref], text, selected=["m07"])
+    assert result.claims[-1].verification == "unverified"
+    assert text not in result.summary
+
+
+@pytest.mark.parametrize("problem", ["unavailable", "unsourced", "ambiguous"])
+def test_unsupported_high_cannot_authorize_label(context, problem):
+    high = context.market_indicators[-1]
+    if problem == "ambiguous":
+        context.market_indicators.append(high.model_copy(update={"value": high.value - 1}))
+    elif problem == "unsourced":
+        high.evidence = None
+    else:
+        high.status, high.value, high.reason = "unavailable", None, "Missing history."
+    result, _, _ = respond(context, ["m07"], "Below the 52-week high.")
+    assert result.claims[-1].verification == "unverified"
+    assert "withheld" in result.summary
+
+
+def test_high_label_preserves_fiscal_year_and_summary_rules(context):
+    text = "Below the 52-week high despite FY2024 revenue growth."
+    result, _, _ = respond(context, ["m07", "m09"], text)
+    assert result.claims[-1].verification == "unchecked"
+    assert "withheld" in result.summary
 
 
 def test_provider_failure_propagates(context):

@@ -300,7 +300,7 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Extend the shared AnalysisContext with optional market indicators.
 - [x] Test market indicator calculations offline.
 - [x] Test market indicator snapshot integration and CLI opt-in offline.
-- [ ] Validate market indicators live.
+- [x] Verify all six historical indicators against captured live inputs for [four companies](docs/evaluation.md#standalone-market-agent).
 
 **Optional:** Integrate an external company news provider.
 
@@ -314,7 +314,8 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Require metric references for material market and valuation claims.
 - [x] Test the standalone Market agent with fixed responses.
 - [x] Expose Market analysis through `--market` and test structural coverage of supported areas.
-- [ ] Validate Market interpretation quality live.
+- [x] Complete the [paired live comparison](docs/evaluation.md#standalone-market-agent) and exploratory review. Select v3 for the standalone MVP after the offline label correction.
+- [ ] Optional. Extend valuation context if integrated evaluation identifies a material gap.
 
 ### Phase 6.3 – Risk Agent
 
@@ -477,6 +478,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Compare monetary costs with dated prices.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
 - [ ] Identify remaining limitations and failure patterns in the complete workflow.
+- [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.
 
 ### Phase 10.3 – Reliability and Security
 

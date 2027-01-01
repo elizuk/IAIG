@@ -132,8 +132,10 @@ def _statement(item: MetricResult) -> str:
     return f"{label} ({period}) was {format_value(item.value, item.unit)}."
 
 
-def has_figures(text: str, years: set[int] | None = None) -> bool:
-    """Permit only explicit fiscal labels tied to the referenced periods."""
+def has_figures(text: str, years: set[int] | None = None, *, allow_52w_high: bool = False) -> bool:
+    """Ignore only labels supported by this statement's references."""
+    if allow_52w_high:
+        text = re.sub(r"(?<![\w.$-])52-week (?:closing )?high\b", "", text, flags=re.I)
     for year in years or ():
         text = re.sub(rf"\bFY\s*{year}\b", "", text, flags=re.I)
     return any(char.isnumeric() for char in text)
@@ -177,11 +179,14 @@ def verify_claims(
             continue
         ids = list(claim.evidence_ids)
         years = set()
+        cites_high = False
         if document_year and document_ids.intersection(claim.evidence_ids):
             years.add(document_year)
         for fact in refs:
             ids.extend(fact.evidence_ids)
             item = fact.result
+            if isinstance(item, MarketIndicator) and item.metric == "drawdown_from_52w_high":
+                cites_high = True
             inputs = item.inputs if isinstance(item, FinancialIndicator) else [item]
             years.update(
                 i.fiscal_year
@@ -194,7 +199,9 @@ def verify_claims(
             and all(f.verification == "verified" for f in refs)
             and document_ids.issuperset(claim.evidence_ids)
             and (claim.kind != "fact" or bool(claim.evidence_ids))
-            and not has_figures(claim.statement, years)
+            and not has_figures(
+                claim.statement, years, allow_52w_high=cites_high and claim.kind == "interpretation"
+            )
         )
         claims.append(
             Claim(

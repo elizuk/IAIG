@@ -189,11 +189,15 @@ Unsupported claims or digits in the summary trigger a deterministic fallback wit
 
 The [Market agent](../backend/app/agents/market_agent.py) interprets overlapping price returns, historical volatility, closing drawdowns and annual valuation context. It needs a sourced market indicator or annual P/E with at least one supported operating result. Otherwise it returns `unavailable` without a model call.
 
-One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts. The summary must repeat an unchecked interpretation citing market or P/E evidence. Unsupported claims or figures suppress the summary.
+One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts.
+
+The summary must repeat an unchecked interpretation citing market or P/E evidence. Only an interpretation citing a supported `drawdown_from_52w_high` may use “52-week high” or “52-week closing high” regardless of case. Its exact summary copy inherits that exception. Unsupported claims or other numeric text in the summary suppress it, including fiscal labels allowed in the interpretation.
 
 Each supported area needs an `unchecked` interpretation citing a return for performance, volatility or drawdown for market risk, or annual P/E together with revenue growth, net income change or operating margin for valuation. One interpretation can cover several areas. Facts and scenarios do not count. Omissions make the finding partial. These checks establish reference coverage only. They cannot establish whether the reasoning follows from the cited metrics.
 
 ## Target architecture
+
+Fundamental, Market and Risk findings are intermediate inputs for Reviewer and Decision. Prioritize accurate facts, traceable evidence and relevant relationships. Keep enough reasoning, uncertainty and limitations to assess each claim. Repetition consumes downstream context and increases cost. End-user readability is secondary here. Decision and the presentation layer will turn reviewed findings into a concise, accessible report.
 
 The Fundamental agent selects and interprets metrics that Python calculates and verifies. Retrieved 10-K passages supply company-specific context. Citation checks establish passage identity but cannot verify the interpretation. Future Reviewer tests will examine [unsupported interpretations and inconsistent conclusions](evaluation.md#where-reasoning-failed).
 

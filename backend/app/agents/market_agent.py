@@ -139,9 +139,10 @@ class MarketAgent:
             )
             for claim in interpretations
         )
+        # An exact unchecked match already passed the evidence check for the high label.
         if (
             not grounded
-            or has_figures(analysis.summary)
+            or has_figures(analysis.summary, allow_52w_high=True)
             or any(c.verification == "unverified" for c in claims)
         ):
             summary = "Market summary withheld. Review the individual claims."

@@ -158,6 +158,31 @@ Some answers confused revenue growth with acceleration. The FY2024 rates below c
 
 A valid passage ID cannot show whether a claim preserves the source's meaning. Future Reviewer tests should check trend direction, causality and scope against these examples. Whether a Reviewer catches such errors remains open.
 
+## Standalone Market Agent
+
+**Live comparison.** On 2027-01-01, `gpt-6-luna` ran once per company (AAPL, MSFT, NVDA and GOOGL) per revision. The `market_analysis@v2` CLI run (`20270101T104410102615Z`) supplied the frozen `AnalysisContext` for each corresponding `market_analysis@v3` call (`20270101T110237841946Z-market-v3`). Only the Market prompt changed in the model inputs. Latency below measures model calls because only the CLI acquired data.
+
+Independent recalculation from captured inputs matched all 24 historical values across six indicators per company (monthly, quarterly and annual returns, volatility and both drawdowns) and all three supported annual P/E values. GOOGL's issuer-wide EPS could not be tied to a unique share class. NVDA's v2 CLI exited with code 1 for unrelated missing capital expenditure inputs despite a complete Market finding.
+
+| Original live results | v2 | v3 |
+|---|---:|---:|
+| Verified facts | 56 | 57 |
+| Unchecked interpretations | 14 | 11 |
+| Unverified claims | 0 | 1 |
+| Eligible areas covered | 11/11 | 10/11 |
+| Accepted summaries | 4/4 | 3/4 |
+| Input tokens | 7,168 | 8,248 |
+| Output tokens including reasoning | 9,460 | 8,172 |
+| Total tokens | 16,628 | 16,420 |
+| Interpretation words | 651 | 557 |
+| Mean LLM latency | 7.73 s | 8.74 s |
+
+**Exploratory AI-assisted review.** V3 asked the model to apply methodological constraints silently, explain why relationships matter to investors and flag material reporting gaps. It repeated fewer definitions, related AAPL's improving operations to valuation and contrasted MSFT's price losses with stronger earlier fiscal results. NVDA's answer acknowledged the reporting lag but gave little weight to nearly eleven months between fiscal year-end and the close. Annual earnings alone cannot establish current profitability or relative value. Four pairs cannot establish superiority or semantic correctness.
+
+**Subsequent offline correction.** The digit guard rejected “52-week high” in NVDA's v3 risk interpretation, losing risk coverage and suppressing the summary. With the [label correction](architecture.md#standalone-market-agent), a fixture using the recorded interpretations retained the original evidence, classified risk as unchecked and covered all three areas. The raw v3 summary was unavailable, so its acceptance remains unknown. All four raw v2 replays and fixtures from the other three v3 findings reproduced the saved findings.
+
+**Next review.** Check whether the integrated workflow preserves reporting lags and valuation qualifications before extending valuation inputs.
+
 ## Preliminary AAPL retrieval experiment
 
 These checks predate both experiments. We indexed 48 chunks from [Apple’s FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) with live OpenAI embeddings and confirmed Qdrant reuse. For ten questions we manually inspected the first 300 characters of each top-three match. Better passages sometimes ranked second. A competitor excerpt scored 0.6075 without naming competitors. Electric vehicles and Mars returned matches at 0.4123 and 0.3068 without supporting answers. This gives no universal relevance threshold.
