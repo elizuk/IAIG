@@ -6,13 +6,14 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from pydantic import HttpUrl
+from pydantic import HttpUrl, ValidationError
 
 from app.agents.fundamental_agent import FundamentalAgent
 from app.models.schemas import (
     AnalysisContext,
     AnalysisRequest,
     AnnualPE,
+    Claim,
     ClaimStatement,
     ClosingPrice,
     CompanyIdentity,
@@ -22,9 +23,11 @@ from app.models.schemas import (
     FinancialFact,
     FinancialIndicator,
     FundamentalAnalysis,
+    MarketIndicator,
+    MetricAnalysis,
     SplitCheck,
 )
-from app.services.claim_verification import format_value, metric_lookup
+from app.services.claim_verification import format_value, metric_lookup, verify_claims
 from app.services.financial_calculator import calculate_cash_flow, calculate_historical_performance
 from app.services.llm_provider import (
     OpenAILLMProvider,
@@ -305,6 +308,125 @@ def _run(context, selected, claims=(), summary="Review the supplied financial re
 
 def _prose(ref, text="Profitability may be under pressure.", kind="interpretation", ids=()):
     return ClaimStatement(kind=kind, statement=text, metric_refs=[ref], evidence_ids=list(ids))
+
+
+@pytest.fixture
+def enriched():
+    context = _context()
+    month = MarketIndicator(
+        metric="price_return_1m",
+        value=Decimal("2.34567"),
+        period_start=date(2026, 11, 10),
+        period_end=date(2026, 12, 10),
+        observations=2,
+        formula="(end_close / start_close - 1) * 100",
+        evidence=Evidence(source="Massive", url="https://example.com/history", locator="results"),
+        status="available",
+    )
+    quarter = month.model_copy(
+        update={
+            "metric": "price_return_3m",
+            "period_start": date(2026, 9, 10),
+            "value": Decimal("-5"),
+        }
+    )
+    context.market_indicators = [month, quarter]
+    return context
+
+
+def test_market_facts_and_mixed_interpretation(enriched):
+    metrics = metric_lookup(enriched, include_market=True)
+    revenue, _, _, month, quarter = metrics
+    assert month.endswith(":price_return_1m:2026-11-10:2026-12-10")
+    assert metrics[month] is enriched.market_indicators[0]
+    analysis = MetricAnalysis(
+        summary="Mixed evidence.",
+        selected_metrics=[month],
+        claims=[
+            ClaimStatement(
+                kind="interpretation",
+                statement="Recent returns improved despite uneven sales.",
+                metric_refs=[month, quarter, revenue],
+                evidence_ids=[],
+            ),
+            _prose(month, "The return was 99%.", kind="fact"),
+            _prose(month, "Returns improved by 2.35%."),
+        ],
+    )
+    claims, limitations = verify_claims(metrics, analysis)
+    first, second, sales, interpretation, invented, rounded = claims
+    assert not limitations
+    source = metrics[month].evidence.evidence_id
+    assert first.evidence_ids == second.evidence_ids == [source]
+    assert first.verification == second.verification == sales.verification == "verified"
+    assert first.statement == "Price return 1m (2026-11-10 to 2026-12-10) was 2.35%."
+    assert first.result.value == Decimal("2.34567") and first.result.unit == "%"
+    assert Claim.model_validate_json(first.model_dump_json()) == first
+    assert interpretation.verification == "unchecked"
+    assert interpretation.evidence_ids == [source, *sales.evidence_ids]
+    assert invented.verification == rounded.verification == "unverified"
+    assert invented.result is rounded.result is None
+    with pytest.raises(ValidationError):
+        Claim.model_validate({**first.model_dump(), "evidence_ids": sales.evidence_ids})
+
+
+def test_unavailable_market_result_cannot_verify(enriched):
+    item = enriched.market_indicators[0]
+    item.status, item.value, item.reason = "unavailable", None, "Missing starting close."
+    metrics = metric_lookup(enriched, include_market=True)
+    ref = next(key for key, value in metrics.items() if value is item)
+    analysis = MetricAnalysis(summary="Limited.", selected_metrics=[ref], claims=[_prose(ref)])
+    claims, limitations = verify_claims(metrics, analysis)
+    assert claims == []
+    assert limitations == ["Unavailable (price_return_1m). Missing starting close."]
+    analysis.claims[0].metric_refs.append(next(iter(metrics)))
+    facts, _ = verify_claims(metrics, analysis)
+    assert [c.verification for c in facts] == ["verified", "unverified"]
+    assert facts[0].result is enriched.financial_facts[0]
+    with pytest.raises(ValidationError):
+        Claim(
+            kind="fact",
+            statement="Unsupported.",
+            verification="verified",
+            result=item,
+            metric_refs=[ref],
+            evidence_ids=[item.evidence.evidence_id],
+        )
+
+
+def test_market_reference_scope_and_conflicts(enriched):
+    item = enriched.market_indicators[0]
+    original = metric_lookup(enriched, include_market=True)
+    ref = next(key for key, value in original.items() if value is item)
+    other = enriched.model_copy(update={"gathered_at": datetime(2026, 12, 12, tzinfo=UTC)})
+    assert ref not in metric_lookup(other, include_market=True)
+    enriched.market_indicators.append(item.model_copy())
+    assert metric_lookup(enriched, include_market=True) == original
+    enriched.market_indicators.append(item.model_copy(update={"value": Decimal(0)}))
+    metrics = metric_lookup(enriched, include_market=True)
+    assert set(metrics) == set(original) - {ref}
+    analysis = MetricAnalysis(summary="Invalid.", selected_metrics=[ref, "unknown"], claims=[])
+    claims, _ = verify_claims(metrics, analysis)
+    assert len(claims) == 2 and all(c.verification == "unverified" for c in claims)
+
+
+def test_fundamental_ignores_market_indicators(enriched):
+    def run(context):
+        provider = _FakeProvider(
+            FundamentalAnalysis(summary="Sales.", selected_metrics=["m01"], claims=[])
+        )
+        finding = FundamentalAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
+        return provider.messages, provider.tools, finding
+
+    plain = _context()
+    assert metric_lookup(enriched) == metric_lookup(plain)
+    assert run(enriched) == run(plain)
+    tool = "get_financial_indicator"
+    args = '{"metric":"net_profit_margin"}'
+    assert execute_financial_tool(enriched, tool, args) == execute_financial_tool(plain, tool, args)
+    assert json.loads(execute_financial_tool(enriched, tool, '{"metric":"price_return_1m"}')) == {
+        "error": "invalid_arguments"
+    }
 
 
 def test_uncited_ninth_fact_preserves_supported_claims(monkeypatch):

@@ -1,4 +1,4 @@
-"""Resolve financial selections from a snapshot. Model prose never verifies itself."""
+"""Resolve metric selections from a snapshot. Model prose never verifies itself."""
 
 import re
 from decimal import Decimal
@@ -13,21 +13,26 @@ from app.models.schemas import (
     Evidence,
     FinancialFact,
     FinancialIndicator,
-    FinancialResult,
-    FundamentalAnalysis,
+    MarketIndicator,
+    MetricAnalysis,
+    MetricResult,
 )
 
 
-def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
+def metric_lookup(
+    context: AnalysisContext, *, include_market: bool = False
+) -> dict[str, MetricResult]:
     """Index original objects by run, metric and date. Exclude ambiguous entries."""
     scope = f"{context.company.cik}:{context.listing.ticker}:{context.gathered_at.isoformat()}"
     run = sha256(scope.encode()).hexdigest()[:10]
-    results: dict[str, FinancialResult] = {}
+    results: dict[str, MetricResult] = {}
     conflicts = set()
 
-    def key_for(item: FinancialResult) -> str:
+    def key_for(item: MetricResult) -> str:
         if isinstance(item, ClosingPrice):
             key = f"close:{item.session_date}"
+        elif isinstance(item, MarketIndicator):
+            key = f"{item.metric}:{item.period_start or 'undated'}:{item.period_end or 'undated'}"
         else:
             end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
             key = f"{item.metric}:{end or 'undated'}"
@@ -37,7 +42,7 @@ def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
                 key += f":vs:{item.comparison_period_end}"
         return f"{run}:{key}"
 
-    def add(item: FinancialResult) -> None:
+    def add(item: MetricResult) -> None:
         ref = key_for(item)
         if ref in results and results[ref] != item:
             conflicts.add(ref)
@@ -55,6 +60,9 @@ def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
         add(indicator)
         for fact in indicator.inputs:
             add(fact)
+    if include_market:
+        for market in context.market_indicators:
+            add(market)
     if conflicts:
         for item in context.indicators():
             if any(key_for(fact) in conflicts for fact in item.inputs):
@@ -76,7 +84,9 @@ def format_value(value: Decimal, unit: str) -> str:
     return text + suffix
 
 
-def _sources(item: FinancialResult) -> list[str]:
+def _sources(item: MetricResult) -> list[str]:
+    if isinstance(item, MarketIndicator):
+        return [item.evidence.evidence_id] if item.supports_fact and item.evidence else []
     if not isinstance(item, FinancialIndicator):
         return [item.evidence.evidence_id] if item.evidence else []
     if item.status != "available" or item.value is None or not item.period_end:
@@ -107,7 +117,7 @@ def _sources(item: FinancialResult) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def _statement(item: FinancialResult) -> str:
+def _statement(item: MetricResult) -> str:
     if isinstance(item, ClosingPrice):
         return f"Close on {item.session_date} was {format_value(item.close, item.currency)}."
     label = item.metric.replace("_", " ").capitalize()
@@ -115,6 +125,8 @@ def _statement(item: FinancialResult) -> str:
         label = f"Annual P/E on {item.price.session_date}"
     end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
     period = str(end)
+    if isinstance(item, MarketIndicator):
+        period = f"{item.period_start} to {end}"
     if isinstance(item, FinancialIndicator) and item.comparison_period_end:
         period += f" vs {item.comparison_period_end}"
     return f"{label} ({period}) was {format_value(item.value, item.unit)}."
@@ -128,8 +140,8 @@ def has_figures(text: str, years: set[int] | None = None) -> bool:
 
 
 def verify_claims(
-    metrics: dict[str, FinancialResult],
-    analysis: FundamentalAnalysis,
+    metrics: dict[str, MetricResult],
+    analysis: MetricAnalysis,
     documents: list[Evidence] | None = None,
     document_year: int | None = None,
 ) -> tuple[list[Claim], list[str]]:
@@ -142,8 +154,8 @@ def verify_claims(
     missing: dict[str, set[str]] = {}
     for ref in selected:
         item = metrics.get(ref)
-        if isinstance(item, FinancialIndicator) and item.status == "unavailable":
-            missing.setdefault(item.reason, set()).add(item.metric)
+        if isinstance(item, (FinancialIndicator, MarketIndicator)) and item.status == "unavailable":
+            missing.setdefault(item.reason or "No reason supplied.", set()).add(item.metric)
             continue
         ids = _sources(item) if item else []
         facts[ref] = Claim(
@@ -151,7 +163,7 @@ def verify_claims(
             metric_refs=[ref],
             evidence_ids=ids,
             result=item,
-            statement=_statement(item) if ids else "Unsupported financial reference.",
+            statement=_statement(item) if ids else "Unsupported metric reference.",
             verification="verified" if ids else "unverified",
         )
 

@@ -159,6 +159,10 @@ Results contain untrusted passages and citations in descending cosine similarity
 
 Evidence IDs identify source locations within the run. SEC facts include accession, filing date, URL, Item 8 and XBRL tag. Indicators retain formulas, units, periods and input evidence even when unavailable. Comparisons list current inputs first. Unavailable results carry a reason and a null value.
 
+The shared verifier accepts `MetricAnalysis` selections and claims. `metric_lookup(context, include_market=True)` adds market keys scoped to the run, metric and both calculation dates. Conflicting results for one key are excluded. Fundamental keeps the financial-only default and its existing structured output schema.
+
+Python-generated market facts retain the exact percentage result and series Evidence. Interpretations can combine financial and market references and cite shared sources once. They remain unchecked. Unavailable indicators supply limitations and cannot verify figures.
+
 ### Fundamental prototype
 
 Both Fundamental variants send one compact snapshot with metric names, availability, units and relevant reporting, comparison and market dates. Each analysis maps short aliases (`m01`, …) to canonical keys scoped by CIK, ticker, acquisition time, metric and dates. All turns share the mapping. Schema enums constrain `selected_metrics` and claim-level `metric_refs` (empty arrays when no metrics exist). Python translates aliases before verification and rejects unknown references without guessing periods. Findings retain canonical keys for resolved results. Both variants allow three `get_financial_indicator` calls by metric name for the latest formula, inputs and limitations.

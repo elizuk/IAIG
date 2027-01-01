@@ -272,6 +272,18 @@ class MarketIndicator(BaseModel):
     status: Literal["available", "unavailable"]
     reason: str | None = None
 
+    @property
+    def supports_fact(self) -> bool:
+        return (
+            self.status == "available"
+            and self.value is not None
+            and self.reason is None
+            and self.period_start is not None
+            and self.period_end is not None
+            and self.period_start < self.period_end
+            and self.observations >= 2
+        )
+
 
 class DataIssue(BaseModel):
     component: Literal["instrument", "market", "financials"]
@@ -315,6 +327,7 @@ class CompanySnapshot(BaseModel):
 
 
 FinancialResult = AnnualPE | FinancialIndicator | FinancialFact | BalanceSheetFact | ClosingPrice
+MetricResult = FinancialResult | MarketIndicator
 
 
 class AnalysisContext(CompanySnapshot):
@@ -357,7 +370,7 @@ class ClaimStatement(BaseModel, extra="forbid"):
 
 class Claim(ClaimStatement):
     metric_refs: list[str] = Field(default_factory=list)
-    result: FinancialResult | None = Field(default=None, exclude_if=lambda value: value is None)
+    result: MetricResult | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_ids: list[str] = Field(default_factory=list)
     verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
@@ -368,7 +381,14 @@ class Claim(ClaimStatement):
         if self.verification == "verified" and (
             self.kind != "fact" or self.result is None or len(self.metric_refs) != 1
         ):
-            raise ValueError("Verified facts require one resolved financial result.")
+            raise ValueError("Verified facts require one resolved metric result.")
+        if self.verification == "verified" and isinstance(self.result, MarketIndicator):
+            if not self.result.supports_fact or self.evidence_ids != [
+                self.result.evidence.evidence_id
+            ]:
+                raise ValueError(
+                    "Verified market facts require a dated result and its series evidence."
+                )
         if self.kind == "fact" and not self.evidence_ids:
             raise ValueError("A fact requires at least one evidence id.")
         if any(not re.fullmatch(_EVIDENCE_ID, item) for item in self.evidence_ids):
@@ -386,12 +406,14 @@ class AgentFinding(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
-class FundamentalAnalysis(BaseModel, extra="forbid"):
-    """Structured model output for one fundamental assessment."""
-
+class MetricAnalysis(BaseModel, extra="forbid"):
     summary: str = Field(min_length=1)
     selected_metrics: list[str]
     claims: list[ClaimStatement]
+
+
+class FundamentalAnalysis(MetricAnalysis):
+    """Structured model output for one fundamental assessment."""
 
 
 class RetrievalReport(BaseModel):

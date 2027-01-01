@@ -306,6 +306,7 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 
 ### Phase 6.2 – Market Agent
 
+- [x] Verify market indicator references and mixed financial and market claims offline.
 - [ ] Define the Market agent's responsibilities.
 - [ ] Provide access to historical market indicators and valuation data.
 - [ ] Provide access to recent company disclosures and available news.
