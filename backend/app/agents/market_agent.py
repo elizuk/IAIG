@@ -43,6 +43,22 @@ def _market_metrics(context: AnalysisContext) -> dict[str, MetricResult]:
     return offered
 
 
+def _areas(names: set[str]) -> set[str]:
+    """Apply the same requirements to available evidence and to each interpretation."""
+    areas = set()
+    if names & {"price_return_1m", "price_return_3m", "price_return_1y"}:
+        areas.add("price performance")
+    if names & {"annualized_volatility_1y", "max_drawdown_1y", "drawdown_from_52w_high"}:
+        areas.add("market risk characteristics")
+    if "annual_pe" in names and names & {
+        "revenue_growth_yoy",
+        "net_income_change",
+        "operating_margin",
+    }:
+        areas.add("valuation context")
+    return areas
+
+
 class MarketAgent:
     def __init__(self, provider: LLMProvider | None = None) -> None:
         self._provider = provider
@@ -50,11 +66,14 @@ class MarketAgent:
     def run(self, request: AnalysisRequest) -> MarketFinding:
         context = request.context
         metrics = _market_metrics(context) if context else {}
-        supported = [item for item in metrics.values() if metric_sources(item)]
-        history = [item for item in supported if isinstance(item, MarketIndicator)]
-        pe = any(isinstance(item, AnnualPE) for item in supported)
-        performance = any(type(item) is FinancialIndicator for item in supported)
-        if not context or not (history or (pe and performance)):
+        supported = {
+            ref: item.metric
+            for ref, item in metrics.items()
+            if isinstance(item, (MarketIndicator, FinancialIndicator)) and metric_sources(item)
+        }
+        available = set(supported.values())
+        eligible = _areas(available)
+        if not context or not eligible:
             return MarketFinding(
                 subject=request.subject,
                 status="unavailable",
@@ -91,23 +110,34 @@ class MarketAgent:
         resolve_aliases(analysis, aliases)
         claims, limitations = verify_claims(metrics, analysis)
         limitations.extend(i.message for i in issues)
-        if len(history) < len(get_args(MarketMetric)):
+        if not available.issuperset(get_args(MarketMetric)):
             limitations.append("Historical market coverage is incomplete.")
-        if not pe:
+        if "annual_pe" not in available:
             reason = context.annual_pe.reason if context.annual_pe else None
             limitations.append(reason or "Annual P/E is unavailable.")
-        elif not performance:
+        elif "valuation context" not in eligible:
             limitations.append("Operating performance is unavailable for valuation context.")
+
+        interpretations = [
+            claim
+            for claim in claims
+            if claim.kind == "interpretation" and claim.verification == "unchecked"
+        ]
+        covered = set()
+        for claim in interpretations:
+            covered.update(
+                _areas({supported[ref] for ref in claim.metric_refs if ref in supported})
+            )
+        for area in sorted(eligible - covered):
+            limitations.append(f"Missing interpretation of {area}.")
 
         # A free-standing summary has no references of its own.
         grounded = any(
-            claim.kind == "interpretation"
-            and claim.verification == "unchecked"
-            and claim.statement == analysis.summary
+            claim.statement == analysis.summary
             and any(
                 isinstance(metrics[ref], (MarketIndicator, AnnualPE)) for ref in claim.metric_refs
             )
-            for claim in claims
+            for claim in interpretations
         )
         if (
             not grounded

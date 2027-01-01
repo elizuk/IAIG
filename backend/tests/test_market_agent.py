@@ -8,7 +8,7 @@ import pytest
 
 from app import cli
 from app.agents.market_agent import MarketAgent
-from app.models.schemas import AnalysisRequest, DataIssue, MarketFinding
+from app.models.schemas import AnalysisRequest, DataIssue, MarketFinding, MetricAnalysis
 from app.services.claim_verification import metric_lookup
 from app.services.financial_calculator import calculate_historical_performance
 from app.services.llm_provider import LLMProvider, LLMUnavailable
@@ -48,22 +48,32 @@ def context(history):
     return snapshot
 
 
-def respond(context, refs, statement="The observed price was stable.", summary=None):
+def interpretation(refs, statement="The observed price was stable."):
+    return {
+        "kind": "interpretation",
+        "statement": statement,
+        "metric_refs": refs,
+        "evidence_ids": [],
+    }
+
+
+def respond(
+    context,
+    refs,
+    statement="The observed price was stable.",
+    summary=None,
+    *,
+    extra=(),
+    selected=None,
+):
     provider = Mock(spec=LLMProvider)
 
     def complete(messages, schema, *, prompt_revision):
         return schema.model_validate(
             {
                 "summary": summary or statement,
-                "selected_metrics": [refs[0]],
-                "claims": [
-                    {
-                        "kind": "interpretation",
-                        "statement": statement,
-                        "metric_refs": refs,
-                        "evidence_ids": [],
-                    }
-                ],
+                "selected_metrics": selected or [refs[0]],
+                "claims": [interpretation(refs, statement), *extra],
             }
         )
 
@@ -73,13 +83,13 @@ def respond(context, refs, statement="The observed price was stable.", summary=N
     assert len(provider.method_calls) == 1
     call = provider.complete_structured.call_args
     messages, schema = call.args
-    assert call.kwargs["prompt_revision"] == "uc1_system@v1+market_analysis@v1"
+    assert call.kwargs["prompt_revision"] == "uc1_system@v1+market_analysis@v2"
     payload = json.loads(messages[1].content.split("AnalysisContext:\n")[1])
     return result, payload, schema.model_json_schema()
 
 
 def test_market_selection_and_mixed_claim(context):
-    result, payload, schema = respond(context, ["m02", "m03", "m08", "m09"])
+    result, payload, schema = respond(context, ["m02", "m03", "m05", "m08", "m09"])
     assert result.status == "complete" and not result.limitations
     assert payload["ticker"] == "AAPL" and payload["exchange"] == "Nasdaq"
     assert payload["company"] == context.company.name and not payload["issues"]
@@ -104,7 +114,8 @@ def test_market_selection_and_mixed_claim(context):
         assert dates == ["2024-09-28", "2023-09-30", "2022-09-30"][:count]
     for excluded in ("capital_expenditure", "net_profit_margin", "inputs", "evidence", "points"):
         assert excluded not in json.dumps(payload)
-    month, quarter, pe, growth, prose = result.claims
+    month, quarter, volatility, pe, growth, prose = result.claims
+    assert volatility.result.metric == "annualized_volatility_1y"
     assert all(c.verification == "verified" for c in result.claims[:-1])
     assert month.result is context.market_indicators[0]
     assert month.evidence_ids == quarter.evidence_ids == [month.result.evidence.evidence_id]
@@ -113,6 +124,42 @@ def test_market_selection_and_mixed_claim(context):
         dict.fromkeys(month.evidence_ids + pe.evidence_ids + growth.evidence_ids)
     )
     assert MarketFinding.model_validate_json(result.model_dump_json()) == result
+
+
+@pytest.mark.parametrize(
+    "refs,area",
+    [
+        (["m05", "m08", "m09"], "price performance"),
+        (["m02", "m08", "m11"], "market risk characteristics"),
+        (["m03", "m06"], "valuation context"),
+        (["m04", "m07", "m08"], "valuation context"),
+    ],
+)
+def test_missing_area_despite_selected_facts(context, refs, area):
+    result, _, _ = respond(context, refs, selected=["m02", "m05", "m08", "m09"])
+    assert result.status == "partial"
+    assert result.limitations == [f"Missing interpretation of {area}."]
+    assert result.claims[-1].statement in result.summary
+
+
+def test_valuation_requires_joint_interpretation(context):
+    extra = [
+        interpretation(["m13"], "Margins held steady."),
+        dict(interpretation(["m08", "m13"]), kind="scenario"),
+        interpretation(["m08", "m13"], "The multiple was 99."),
+    ]
+    result, _, _ = respond(context, ["m02", "m05", "m08"], extra=extra)
+    assert result.status == "partial"
+    assert "Missing interpretation of valuation context." in result.limitations
+
+
+def test_separate_interpretations_cover_available_areas(context):
+    result, _, _ = respond(
+        context,
+        ["m04", "m07"],
+        extra=[interpretation(["m08", "m13"], "Margins give context to the earnings multiple.")],
+    )
+    assert result.status == "complete"
 
 
 def test_price_without_pe_and_partial_history(context):
@@ -125,6 +172,7 @@ def test_price_without_pe_and_partial_history(context):
     assert result.status == "partial" and result.claims[-1].verification == "unchecked"
     assert payload["metrics"]["m04"]["reason"] == context.annual_pe.reason
     assert [i["code"] for i in payload["issues"]] == ["stale_price"]
+    assert not any(reason.startswith("Missing interpretation") for reason in result.limitations)
 
 
 def test_valuation_without_history(context):
@@ -133,6 +181,7 @@ def test_valuation_without_history(context):
     assert result.status == "partial" and result.limitations
     assert result.claims[0].result is context.annual_pe
     assert result.claims[-1].verification == "unchecked"
+    assert result.limitations == ["Historical market coverage is incomplete."]
 
 
 def test_unavailable_horizons_retain_reasons(context):
@@ -142,6 +191,7 @@ def test_unavailable_horizons_retain_reasons(context):
     assert result.status == "partial" and result.claims[0].verification == "verified"
     assert payload["metrics"]["m03"]["reason"] == "Insufficient history."
     assert payload["metrics"]["m03"]["status"] == "unavailable"
+    assert "Missing interpretation of market risk characteristics." not in result.limitations
 
 
 def test_no_eligible_evidence_skips_provider(context):
@@ -186,3 +236,73 @@ def test_provider_failure_propagates(context):
         MarketAgent(provider).run(AnalysisRequest(subject="AAPL", context=context))
     assert error.value.code == "timeout"
     provider.complete_structured.assert_called_once()
+
+
+@pytest.fixture
+def market_cli(context, monkeypatch):
+    context.issues = []
+    service = Mock()
+    service.gather.return_value = context
+    monkeypatch.setattr(cli, "get_company_snapshot_service", lambda: service)
+    monkeypatch.setattr(cli, "FundamentalAgent", Mock(side_effect=AssertionError))
+    provider = Mock(spec=LLMProvider)
+    monkeypatch.setattr("app.agents.market_agent.get_llm_provider", lambda: provider)
+    return service, provider
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_market_cli(market_cli, capsys, complete):
+    service, provider = market_cli
+    claim = interpretation(["m02", "m05", "m08", "m09"] if complete else ["m02"])
+    provider.complete_structured.return_value = MetricAnalysis(
+        summary=claim["statement"], selected_metrics=[], claims=[claim]
+    )
+    assert cli.main(["AAPL", "--market"]) == (0 if complete else 1)
+    service.gather.assert_called_once_with("AAPL", include_market_history=True)
+    service.gather_with_document.assert_not_called()
+    provider.complete_structured.assert_called_once()
+    payload = json.loads(capsys.readouterr().out)
+    assert set(payload) == {"context", "market"}
+    assert payload["context"] == service.gather.return_value.model_dump(mode="json")
+    finding = MarketFinding.model_validate(payload["market"])
+    assert finding.status == ("complete" if complete else "partial")
+    assert finding.claims[0].result == service.gather.return_value.market_indicators[0]
+    if not complete:
+        assert "Missing interpretation of valuation context." in finding.limitations
+
+
+def test_market_cli_unavailable(market_cli, capsys):
+    service, provider = market_cli
+    service.gather.return_value.market_indicators = []
+    service.gather.return_value.annual_pe = None
+    assert cli.main(["AAPL", "--market"]) == 1
+    finding = json.loads(capsys.readouterr().out)["market"]
+    assert finding["status"] == "unavailable" and finding["limitations"]
+    provider.complete_structured.assert_not_called()
+
+
+def test_market_cli_provider_failure(market_cli, capsys):
+    _, provider = market_cli
+    provider.complete_structured.side_effect = LLMUnavailable("timeout", "Timed out.")
+    assert cli.main(["AAPL", "--market"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "timeout", "message": "Timed out."}
+
+
+@pytest.mark.parametrize(
+    "query,code", [("NoSuchTicker", "unknown_listing"), ("Alphabet", "ambiguous_listing")]
+)
+def test_market_cli_lookup_failure(snapshot_api, capsys, query, code):
+    assert cli.main([query, "--market"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["error"] == code
+    assert bool(result["matches"]) == (code == "ambiguous_listing")
+    assert snapshot_api[1] == ["/files/company_tickers_exchange.json"]
+
+
+@pytest.mark.parametrize(
+    "mode", ["--market-history", "--plain", "--fundamental", "--fundamental-rag"]
+)
+def test_market_cli_exclusive(mode):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["AAPL", "--market", mode])
+    assert exc.value.code == 2

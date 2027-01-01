@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**CLI prototypes.** Offline tests cover plain LLM and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live grounding, multi-agent reports and saved history remain open.
+**CLI prototypes.** Offline tests cover plain LLM, [Market analysis](docs/architecture.md#standalone-market-agent) and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live grounding, multi-agent reports and saved history remain open.
 
 ## Documentation
 
@@ -99,12 +99,15 @@ With the live provider settings configured, run from `backend/`.
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
 python -m app.cli AAPL --market-history
+python -m app.cli AAPL --market
 python -m app.cli AAPL --fundamental
 python -m app.cli AAPL --fundamental-rag
 python -m app.cli AAPL --plain
 ```
 
-`--market-history` requests 400 calendar days of Massive history ending on the observed close session. Inspect `market_indicators` for six dated results and individual limitations, and `issues` for acquisition failures or conflicts. This snapshot option cannot be combined with the analysis modes.
+`--market-history` requests 400 calendar days of Massive history ending on the observed close session. Inspect `market_indicators` for six dated results and individual limitations, and `issues` for acquisition failures or conflicts.
+
+`--market` gathers that snapshot once and runs only the Market agent. The JSON contains `context` and `market`. Check `market.status`, `summary`, `claims` and any `limitations`. Partial and unavailable findings remain in the output with exit code `1`. All CLI modes are mutually exclusive.
 
 `--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. For `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root. Check `fundamental.retrieval` for search calls, index reuse, sources and limitations.
 

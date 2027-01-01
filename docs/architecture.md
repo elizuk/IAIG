@@ -48,14 +48,14 @@ flowchart TD
 | Catalog unavailable | `503` | JSON error and exit `1` |
 | One listing found, acquisition incomplete | `200` with `issues` | Snapshot JSON and exit `1` |
 | Acquisition complete | `200` with no issues or only freshness warnings | Snapshot JSON and exit `0` |
-| Fundamental analysis complete | Not exposed over HTTP | Context plus fundamental finding and exit `0` |
-| Fundamental analysis incomplete, or the LLM is unavailable | Not exposed over HTTP | JSON error or partial finding and exit `1` |
+| Fundamental or Market finding complete with no acquisition issues beyond freshness warnings | Not exposed over HTTP | Context plus finding and exit `0` |
+| Incomplete acquisition, partial or unavailable finding, or model failure | Not exposed over HTTP | Context plus finding or JSON error and exit `1` |
 
 Failed verification retains catalog identity and available cover evidence with an instrument issue, leaving instrument, price and facts unset or empty. After verification, an empty market response produces `no_price`, other market failures retain provider error codes, and failed financial retrieval produces `company_facts_unavailable`.
 
 ### Daily market indicators
 
-Both acquisition methods default to `include_market_history=False`. Only the CLI snapshot mode exposes this option through `--market-history`. After financial processing, a verified instrument and observed close allow one 400-calendar-day series request ending on that session, even if Company Facts failed. The ticker, currency, adjustment flag, final session and exact closing value must agree with the expected basis and observed price. Different adjustment bases can explain a price mismatch. Conflicts, empty history and provider failures add a market issue without changing the close or annual P/E.
+Both acquisition methods default to `include_market_history=False`. The CLI enables history for `--market-history` and `--market`. After financial processing, a verified instrument and observed close allow one 400-calendar-day series request ending on that session, even if Company Facts failed. The ticker, currency, adjustment flag, final session and exact closing value must agree with the expected basis and observed price. Different adjustment bases can explain a price mismatch. Conflicts, empty history and provider failures add a market issue without changing the close or annual P/E.
 
 `AnalysisContext.market_indicators` defaults to an empty list. Consistent history produces six results sharing series Evidence, even when some have insufficient data. These limitations stay on each indicator. Raw bars remain internal. Financial tools and Fundamental inputs are unchanged.
 
@@ -189,7 +189,9 @@ Unsupported claims or digits in the summary trigger a deterministic fallback wit
 
 The [Market agent](../backend/app/agents/market_agent.py) interprets overlapping price returns, historical volatility, closing drawdowns and annual valuation context. It needs a sourced market indicator or annual P/E with at least one supported operating result. Otherwise it returns `unavailable` without a model call.
 
-One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts. The summary must repeat an unchecked interpretation citing market or P/E evidence. Unsupported claims or figures suppress the summary. Coverage gaps and rejected output produce partial findings. Citation checks cannot establish whether the interpretation follows from its premises.
+One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts. The summary must repeat an unchecked interpretation citing market or P/E evidence. Unsupported claims or figures suppress the summary.
+
+Each supported area needs an `unchecked` interpretation citing a return for performance, volatility or drawdown for market risk, or annual P/E together with revenue growth, net income change or operating margin for valuation. One interpretation can cover several areas. Facts and scenarios do not count. Omissions make the finding partial. These checks establish reference coverage only. They cannot establish whether the reasoning follows from the cited metrics.
 
 ## Target architecture
 

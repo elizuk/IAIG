@@ -313,7 +313,8 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Implement standalone structured market analysis.
 - [x] Require metric references for material market and valuation claims.
 - [x] Test the standalone Market agent with fixed responses.
-- [ ] Expose Market analysis through the CLI and validate interpretation quality live.
+- [x] Expose Market analysis through `--market` and test structural coverage of supported areas.
+- [ ] Validate Market interpretation quality live.
 
 ### Phase 6.3 – Risk Agent
 
