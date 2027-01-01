@@ -163,6 +163,10 @@ The shared verifier accepts `MetricAnalysis` selections and claims. `metric_look
 
 Python-generated market facts retain the exact percentage result and series Evidence. Interpretations can combine financial and market references and cite shared sources once. They remain unchecked. Unavailable indicators supply limitations and cannot verify figures.
 
+Only Python can verify numerical facts. Model prose with valid structured references remains `unchecked`. The [verifier](../backend/app/services/claim_verification.py) flags common dollar and USD amounts, percentages, x multiples and basis points for review. Each affected statement gets one limitation identifying its one-based position in the returned claims or its risk number and field. A warning prevents `complete` status. Invalid references still fail independently.
+
+The detector can flag supported amounts and miss bare numbers or written quantities. It leaves identifiers, inline citations and fiscal labels untouched. The future Reviewer must check periods, quantities, attribution and reasoning against the actual evidence.
+
 ### Fundamental prototype
 
 Both Fundamental variants send one compact snapshot with metric names, availability, units and relevant reporting, comparison and market dates. Each analysis maps short aliases (`m01`, …) to canonical keys scoped by CIK, ticker, acquisition time, metric and dates. All turns share the mapping. Schema enums constrain `selected_metrics` and claim-level `metric_refs` (empty arrays when no metrics exist). Python translates aliases before verification and rejects unknown references without guessing periods. Findings retain canonical keys for resolved results. Both variants allow three `get_financial_indicator` calls by metric name for the latest formula, inputs and limitations.
@@ -177,13 +181,11 @@ Python resolves each distinct selected or cited key against the original objects
 
 - `verified` identifies Python-generated financial facts with available results and sources.
 - `unchecked` identifies model prose with valid references. Python derives financial citations. The model must cite returned passage IDs for documentary facts and premises. Relevance, causality and completeness still require review.
-- `unverified` flags absent, ambiguous or unknown references, unsupported claims and unexpected figures. Other valid selections survive.
+- `unverified` flags absent, ambiguous or unknown references and other failures of evidence requirements. Other valid selections survive.
 
 Selected or cited unavailable indicators share one entry per reason in `fundamental.limitations`. Python replaces qualitative explanations based solely on these indicators with snapshot metadata. They cannot support figures. Data gaps and rejected excess calls make results partial but allow a labeled model summary.
 
-Model statements allow digits only in fiscal year labels supported by cited metrics or retrieved passages. For the selected 10-K, annual facts matching its accession, URL, filing date and reporting end must agree on one fiscal year. The submission year alone is insufficient. This check can flag section numbers and misses numbers written in words.
-
-Unsupported claims or digits in the summary trigger a deterministic fallback with up to four verified results, preferring recent periods across distinct financial areas. Incomplete retrieval or no verified facts also suppress the model summary. Limitations remain visible and the finding stays partial.
+Unsupported claims or a detected quantity in the summary trigger a deterministic fallback with up to four verified results, preferring recent periods across distinct financial areas. Incomplete retrieval or no verified facts also suppress the model summary. The selected filing's fiscal year remains available to the model when matching annual facts agree.
 
 ### Standalone Market agent
 
@@ -191,7 +193,7 @@ The [Market agent](../backend/app/agents/market_agent.py) interprets overlapping
 
 One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts.
 
-The summary must repeat an unchecked interpretation citing market or P/E evidence. Only an interpretation citing a supported `drawdown_from_52w_high` may use “52-week high” or “52-week closing high” regardless of case. Its exact summary copy inherits that exception. Unsupported claims or other numeric text in the summary suppress it, including fiscal labels allowed in the interpretation.
+The summary must repeat an unchecked interpretation citing market or P/E evidence. An unverified claim or a detected quantity in the summary suppresses it.
 
 Each supported area needs an `unchecked` interpretation citing a return for performance, volatility or drawdown for market risk, or annual P/E together with revenue growth, net income change or operating margin for valuation. One interpretation can cover several areas. Facts and scenarios do not count. Omissions make the finding partial. These checks establish reference coverage only. They cannot establish whether the reasoning follows from the cited metrics.
 
@@ -203,7 +205,7 @@ The [Risk agent](../backend/app/agents/risk_agent.py) uses up to 16 observations
 
 Reviewer and Decision should use only `verified` facts. Consider an assessment only with an `unchecked` interpretation and a scenario only when both statements are `unchecked`. These judgments still need semantic review. `UNKNOWN` means an identified exposure has uncertain downside materiality. Missing data alone belongs in limitations. An omitted interpretation removes its risk. An `unverified` interpretation remains inspectable without its scenario and cannot support a summary. A rejected scenario leaves its interpretation intact. Decision assigns overall investment risk.
 
-Python copies the first unchecked interpretation into the labelled summary. Relevant data gaps, rejected statements or incomplete retrieval make a usable finding `partial`. Missing context or no usable evidence skips the model. Both cases and an analysis without supported risks return `unavailable`. Check both finding and retrieval limitations.
+Python copies the first unchecked interpretation without a quantitative warning into the labelled summary. If all usable interpretations carry warnings, the summary is withheld and the finding stays `partial`. Relevant data gaps, rejected statements or incomplete retrieval also make a usable finding `partial`. Missing context or no usable evidence skips the model. Both cases and an analysis without supported risks return `unavailable`. Check both finding and retrieval limitations.
 
 ## Target architecture
 

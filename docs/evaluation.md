@@ -183,6 +183,23 @@ Independent recalculation from captured inputs matched all 24 historical values 
 
 **Next review.** Check whether the integrated workflow preserves reporting lags and valuation qualifications before extending valuation inputs.
 
+## Offline replay of analytical verification
+
+The [shared verifier](architecture.md#data-contracts) now warns about likely quantities while leaving prose accuracy for semantic review. Original results below refer to saved outputs. Replays used no live services.
+
+| Risk v1 company | Unchecked interpretations, original → replay | Usable scenarios | Verified facts | Status |
+|---|---:|---:|---:|---|
+| AAPL | 4 → 4 | 3 → 3 | 5 | partial |
+| MSFT | 0 → 4 | 0 → 3 | 8 | unavailable → partial |
+| NVDA | 4 → 5 | 4 → 5 | 10 | partial |
+| GOOGL | 4 → 4 | 3 → 3 | 9 | partial |
+
+Run `20270101T152137671274Z-risk-v1` retained raw responses, snapshots, aliases and retrieved evidence. MSFT's inline IDs and NVDA's H20 product name no longer blocked review. All restored references resolved. Only MSFT's summary changed. All 32 facts matched, with no new rejections or quantity warnings. These results establish structural eligibility only.
+
+All four Market v2 raw responses reproduced their findings exactly. Market v3 retained findings only. The saved NVDA “52-week high” statement triggered no warning and its metric sources matched, but its original summary remains unavailable.
+
+Experiment 2 retained resolved Fundamental statements and document citation traces. Rechecking these changed 16 of 18 rejected statements to unchecked, with all 526 facts unchanged and no quantity warnings. Two baseline claims still supplied IDs without retrieval. The original model summaries behind 18 fallbacks were unavailable. The [MSFT growth error](#where-reasoning-failed) illustrates the remaining risk. A valid citation and an unflagged year can accompany an incorrect trend.
+
 ## Preliminary AAPL retrieval experiment
 
 These checks predate both experiments. We indexed 48 chunks from [Apple’s FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) with live OpenAI embeddings and confirmed Qdrant reuse. For ten questions we manually inspected the first 300 characters of each top-three match. Better passages sometimes ranked second. A competitor excerpt scored 0.6075 without naming competitors. Electric vehicles and Mars returned matches at 0.4123 and 0.3068 without supporting answers. This gives no universal relevance threshold.

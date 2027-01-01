@@ -475,6 +475,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Independently evaluate semantic quality, unsupported claims, citation support and abstention with human judges.
 - [ ] Check calculation correctness against external reference figures beyond the preliminary Apple checks.
 - [ ] Compare monetary costs with dated prices.
+- [ ] Keep GPT-6 Luna as the development default. Once analytical behavior stabilizes, compare GPT-6.2 Sol separately for Fundamental, Market, Risk, Reviewer and Decision where practical. Match frozen inputs, prompt revisions and comparable execution settings. Assess factual correctness, evidence alignment, reasoning, unsupported claims, usefulness, latency, tokens and API cost estimated from measured usage and dated rates. Adopt a costlier model only where observed gains justify it.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
 - [ ] Identify remaining limitations and failure patterns in the complete workflow.
 - [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.

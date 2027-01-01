@@ -19,7 +19,7 @@ from app.models.schemas import (
 )
 from app.prompts import load_prompt
 from app.services.claim_verification import (
-    has_figures,
+    has_quantity,
     metric_lookup,
     metric_sources,
     verify_claims,
@@ -139,16 +139,13 @@ class MarketAgent:
             )
             for claim in interpretations
         )
-        # An exact unchecked match already passed the evidence check for the high label.
         if (
             not grounded
-            or has_figures(analysis.summary, allow_52w_high=True)
+            or has_quantity(analysis.summary)
             or any(c.verification == "unverified" for c in claims)
         ):
             summary = "Market summary withheld. Review the individual claims."
-            limitations.append(
-                "The response contained unsupported claims or an unsupported summary."
-            )
+            limitations.append("Market summary requires supported claims and quantity-free prose.")
         else:
             summary = f"Model interpretation (unchecked)\n{analysis.summary}"
         return MarketFinding(

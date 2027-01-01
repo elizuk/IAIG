@@ -355,7 +355,7 @@ def test_market_facts_and_mixed_interpretation(enriched):
     )
     claims, limitations = verify_claims(metrics, analysis)
     first, second, sales, interpretation, invented, rounded = claims
-    assert not limitations
+    assert limitations == ["Review quantity in claim 6."]
     source = metrics[month].evidence.evidence_id
     assert first.evidence_ids == second.evidence_ids == [source]
     assert first.verification == second.verification == sales.verification == "verified"
@@ -364,7 +364,8 @@ def test_market_facts_and_mixed_interpretation(enriched):
     assert Claim.model_validate_json(first.model_dump_json()) == first
     assert interpretation.verification == "unchecked"
     assert interpretation.evidence_ids == [source, *sales.evidence_ids]
-    assert invented.verification == rounded.verification == "unverified"
+    assert invented.verification == "unverified"
+    assert rounded.verification == "unchecked"
     assert invented.result is rounded.result is None
     with pytest.raises(ValidationError):
         Claim.model_validate({**first.model_dump(), "evidence_ids": sales.evidence_ids})
@@ -673,22 +674,49 @@ def test_no_supported_facts_withholds_summary(ids):
 @pytest.mark.parametrize(
     "text",
     [
-        "Revenue 100 USD.",
         "Growth 2026.",
-        "Margin 20%.",
         "Ratio -3.2.",
         "As of 2026-12-30.",
         "FY2025 sales rose.",
         "Margin times 100.",
+        "H20, B200 and iPhone 17.",
+        "5G and AWS S3.",
+        "Section 301 applies to ZXQ918v7.",
+        "Supply depends on X9 [m01].",
     ],
 )
-def test_prose_cannot_supply_numbers_even_with_a_valid_selection(text):
+def test_digits_alone_are_for_semantic_review(text):
     context = _context()
     ref = next(iter(metric_lookup(context)))
-    finding = _run(context, [], [_prose(ref, text)])
-    assert finding.status == "partial"
-    assert [c.verification for c in finding.claims] == ["verified", "unverified"]
-    assert finding.claims[0].result.value == Decimal("100")
+    finding = _run(context, [], [_prose(ref, text)], summary=text)
+    assert finding.claims[-1].verification == "unchecked"
+    assert not finding.limitations and text in finding.summary
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "100 USD",
+        "15%",
+        "15.5 percent",
+        "$100 million",
+        "USD 250",
+        "3.5x",
+        "200 basis points",
+        "25 bps",
+        "15% or $200 at 3.5x",
+    ],
+)
+def test_quantity_warns_once_without_verifying_the_model_amount(text):
+    context = _context()
+    ref = next(iter(metric_lookup(context)))
+    finding = _run(context, [], [_prose(ref), _prose(ref, text)], summary=text)
+    assert finding.status == "partial" and "Deterministic fallback" in finding.summary
+    fact, _, prose = finding.claims
+    assert fact.verification == "verified" and fact.result.value == Decimal("100")
+    assert fact.result.unit == "USD"
+    assert prose.verification == "unchecked" and prose.statement == text and prose.result is None
+    assert finding.limitations == ["Review quantity in claim 3."]
 
 
 def test_summary_and_model_supplied_financial_ids_cannot_bypass_checks():

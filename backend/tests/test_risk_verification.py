@@ -106,12 +106,8 @@ def test_document_only_and_cited_fiscal_year():
         risks=[risk(statement(ids=[DOC], text="FY2024 supply constraints."), category="external")]
     )
     resolve_aliases(analysis, {})
-    facts, [item], limitations = verify_risks({}, analysis, [PASSAGE], 2024)
+    facts, [item], limitations = verify_risks({}, analysis, [PASSAGE])
     assert not facts and not limitations and item.interpretation.verification == "unchecked"
-    assert (
-        verify_risks({}, analysis, [PASSAGE], 2025)[1][0].interpretation.verification
-        == "unverified"
-    )
 
 
 @pytest.mark.parametrize("ref", ["m99", "margin", "high"])
@@ -155,27 +151,22 @@ def test_document_required_on_interpretation_itself(metrics, category):
     "invalid",
     [
         statement(),
-        statement("missing"),
-        statement("margin", ids=[DOC, "ev_0000000000000000"]),
-        statement("margin", text="Margins fell 25%."),
-        statement("margin", text="Below the 52-week high."),
-        statement("high", text="Below the 53-week high."),
-        statement("high", text="At $20 below the 52-week high."),
+        statement("missing", text="Loss of 25%."),
+        statement("margin", ids=[DOC, "ev_0000000000000000"], text="Cost USD 250."),
     ],
 )
 def test_unsupported_interpretation_suppresses_scenario(metrics, invalid):
     analysis = RiskAnalysis(risks=[risk(invalid, statement("high", kind="scenario"))])
     _, [item], limitations = verify_risks(metrics, analysis, [PASSAGE])
     assert item.interpretation.verification == "unverified"
-    assert item.scenario is None and limitations
+    assert item.scenario is None and limitations == ["Risk 1 has an unsupported interpretation."]
 
 
 @pytest.mark.parametrize(
     "scenario",
     [
         statement(kind="scenario"),
-        statement("high", kind="scenario", text="If the 52-week high holds."),
-        statement("high", kind="scenario", text="Losses could reach 10%."),
+        statement("missing", kind="scenario", text="Losses could reach 10%."),
     ],
 )
 def test_rejected_scenario_preserves_supported_interpretation(metrics, scenario):
@@ -184,3 +175,24 @@ def test_rejected_scenario_preserves_supported_interpretation(metrics, scenario)
     _, [item], limitations = verify_risks(metrics, analysis)
     assert item.interpretation.verification == "unchecked"
     assert item.scenario.verification == "unverified" and limitations
+
+
+def test_inline_references_and_scenario_warning(metrics):
+    text = f"Supply of H20 [m01, {DOC}]"
+    analysis = RiskAnalysis(
+        risks=[
+            risk(
+                statement("m01", ids=[DOC], text=text),
+                statement("m01", kind="scenario", text="If the 52-week high holds."),
+            ),
+            risk(
+                statement("m01"), statement("m01", kind="scenario", text="Losses could reach 10%.")
+            ),
+        ]
+    )
+    resolve_aliases(analysis, {"m01": "high"})
+    _, [first, second], limitations = verify_risks(metrics, analysis, [PASSAGE])
+    assert first.interpretation.statement == text
+    assert first.interpretation.verification == first.scenario.verification == "unchecked"
+    assert second.scenario.verification == "unchecked"
+    assert limitations == ["Review quantity in risk 2 scenario."]

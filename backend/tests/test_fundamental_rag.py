@@ -141,9 +141,13 @@ def test_rag_cli_from_snapshot_to_cited_finding(
             "verified",
             "unchecked",
             "unchecked",
+            "unchecked",
             "unverified",
-            "unverified",
-            "unverified",
+            "unchecked",
+        ]
+        assert finding["limitations"] == [
+            "Review quantity in claim 4.",
+            "Review quantity in claim 6.",
         ]
         assert finding["claims"][0]["result"]["value"] == "391035000000"
         assert set(finding["claims"][2]["evidence_ids"]) == set(
@@ -222,7 +226,7 @@ def test_document_fiscal_year_uses_cited_period_not_submission_year(selected, lo
         statement("Supply constrained production in FY2024.", ids)
         for ids in ([], ["ev_" + "f" * 16])
     ]
-    invalid.extend(
+    review = [
         statement(text, cited)
         for text in (
             "Sales increased in FY2025.",
@@ -232,18 +236,20 @@ def test_document_fiscal_year_uses_cited_period_not_submission_year(selected, lo
             "FY2024 sales could rise 12%.",
             "FY2024 ended 2024-12-31.",
         )
+    ]
+    finding = run(selected, [QUESTION], valid + invalid + review)
+    assert [c.verification for c in finding.claims] == (
+        ["verified"] + ["unchecked"] * 2 + ["unverified"] * 2 + ["unchecked"] * len(review)
     )
-    finding = run(selected, [QUESTION], valid + invalid)
-    assert [c.verification for c in finding.claims] == ["verified"] + ["unchecked"] * 2 + [
-        "unverified"
-    ] * len(invalid)
+    assert finding.limitations == [f"Review quantity in claim {n}." for n in range(7, 11)]
     assert run(selected, [], valid).claims[1].verification == "unverified"
-    # A conflict in normalized fiscal labels must not fall back to the calendar year.
+    # Preserve the fiscal metadata supplied to the model. Reviewer checks prose periods.
+    assert docs.DocumentSearch(context, document).fiscal_year == 2024
     context.financial_facts[0].fiscal_year = 2023
-    assert run(selected, [QUESTION], valid).claims[1].verification == "unverified"
+    assert docs.DocumentSearch(context, document).fiscal_year is None
     context.financial_facts[0].fiscal_year = 2024
     document.filing.report_date = date(2023, 9, 30)
-    assert run(selected, [QUESTION], valid).claims[1].verification == "unverified"
+    assert docs.DocumentSearch(context, document).fiscal_year is None
 
 
 def test_document_ids_are_scoped_to_results_in_one_run(selected, local_index):

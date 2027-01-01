@@ -146,7 +146,7 @@ def test_valuation_requires_joint_interpretation(context):
     extra = [
         interpretation(["m13"], "Margins held steady."),
         dict(interpretation(["m08", "m13"]), kind="scenario"),
-        interpretation(["m08", "m13"], "The multiple was 99."),
+        interpretation(["m08", "m13", "m99"], "The multiple was 99x."),
     ]
     result, _, _ = respond(context, ["m02", "m05", "m08"], extra=extra)
     assert result.status == "partial"
@@ -224,11 +224,13 @@ def test_uncited_summary_is_withheld(context, summary):
     assert result.status == "partial" and summary not in result.summary
 
 
-def test_model_figures_do_not_replace_python_facts(context):
-    result, _, _ = respond(context, ["m02"], "The price rose 99%.")
-    assert result.status == "partial" and "99" not in result.summary
+@pytest.mark.parametrize("text", ["The price rose 99%.", "At $100, below the 52-week high."])
+def test_model_figures_do_not_replace_python_facts(context, text):
+    result, _, _ = respond(context, ["m02", "m07", "m08", "m09"], text)
+    assert result.status == "partial" and "withheld" in result.summary
     assert result.claims[0].result.value == 0
-    assert result.claims[-1].verification == "unverified"
+    assert result.claims[-1].verification == "unchecked"
+    assert "Review quantity in claim 5." in result.limitations
 
 
 @pytest.mark.parametrize("label", ["52-week high", "52-week closing high", "52-WEEK HIGH"])
@@ -251,41 +253,32 @@ def test_high_label_retains_risk_coverage_and_grounded_summary(context, label):
 
 
 @pytest.mark.parametrize(
-    "ref,text",
+    "text",
     [
-        ("m06", "Below the 52-week high."),
-        ("m99", "Below the 52-week high."),
-        ("m07", "Below the 53-week high."),
-        ("m07", "Below the 152-week high."),
-        ("m07", "Below the 52-week highs."),
-        ("m07", "Down 5% from the 52-week high."),
-        ("m07", "At $100, below the 52-week closing high."),
+        "Below the 53-week high.",
+        "Below the 152-week highs.",
+        "Below the 52-week high despite FY2024 revenue growth.",
     ],
 )
-def test_high_label_does_not_authorize_other_numbers_or_references(context, ref, text):
-    result, _, _ = respond(context, [ref], text, selected=["m07"])
-    assert result.claims[-1].verification == "unverified"
-    assert text not in result.summary
+def test_period_accuracy_requires_semantic_review(context, text):
+    result, _, _ = respond(context, ["m06"], text)
+    assert result.claims[-1].verification == "unchecked" and text in result.summary
 
 
 @pytest.mark.parametrize("problem", ["unavailable", "unsourced", "ambiguous"])
-def test_unsupported_high_cannot_authorize_label(context, problem):
+def test_high_reference_still_requires_evidence(context, problem):
     high = context.market_indicators[-1]
     if problem == "ambiguous":
         context.market_indicators.append(high.model_copy(update={"value": high.value - 1}))
+        # Removing an ambiguous key shifts the remaining aliases. Do not cite P/E instead.
+        context.annual_pe = None
+        context.performance = []
     elif problem == "unsourced":
         high.evidence = None
     else:
         high.status, high.value, high.reason = "unavailable", None, "Missing history."
     result, _, _ = respond(context, ["m07"], "Below the 52-week high.")
-    assert result.claims[-1].verification == "unverified"
-    assert "withheld" in result.summary
-
-
-def test_high_label_preserves_fiscal_year_and_summary_rules(context):
-    text = "Below the 52-week high despite FY2024 revenue growth."
-    result, _, _ = respond(context, ["m07", "m09"], text)
-    assert result.claims[-1].verification == "unchecked"
+    assert all(c.verification != "unchecked" for c in result.claims)
     assert "withheld" in result.summary
 
 

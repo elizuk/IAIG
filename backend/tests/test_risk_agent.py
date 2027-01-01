@@ -160,7 +160,8 @@ def test_quantitative_only_and_rejected_claims(request_data):
         "unchecked",
         "unchecked",
     ]
-    assert result.risks[1].scenario.verification == "unverified"
+    assert result.risks[1].scenario.verification == "unchecked"
+    assert "Review quantity in risk 2 scenario." in result.limitations
     assert (
         result.summary == "Model interpretation (unchecked)\n" + good["interpretation"]["statement"]
     )
@@ -306,3 +307,15 @@ def test_cli(request_data, local_index, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["error"] == "timeout"
     with pytest.raises(SystemExit):
         cli.main(["AAPL", "--risk", "--market"])
+
+
+@pytest.mark.parametrize("alternative", [True, False])
+def test_summary_skips_warned_risks(request_data, alternative):
+    items = [risk(statement("m03", text="Margin could drop 15%."))]
+    if alternative:
+        items.append(risk(statement("m16", text="Below the 52-week high."), category="market"))
+    result = RiskAgent(provider_for(answer(*items))).run(request_data)
+    assert result.status == "partial" and "15%" not in result.summary
+    assert result.risks[0].interpretation.verification == "unchecked"
+    assert result.limitations == ["Review quantity in risk 1 interpretation."]
+    assert ("52-week high" if alternative else "withheld") in result.summary

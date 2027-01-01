@@ -16,7 +16,7 @@ from app.models.schemas import (
 )
 from app.observations import current_run
 from app.prompts import load_prompt, render_prompt
-from app.services.claim_verification import has_figures, metric_lookup, verify_claims
+from app.services.claim_verification import has_quantity, metric_lookup, verify_claims
 from app.services.llm_provider import (
     ChatMessage,
     LLMProvider,
@@ -189,7 +189,6 @@ class FundamentalAgent:
             metrics,
             analysis,
             report.sources if report else None,
-            document_year=search.fiscal_year if search else None,
         )
         if limited:
             limitations.append("tool_limit")
@@ -203,7 +202,7 @@ class FundamentalAgent:
                 report.limitations.append("no_document_citations")
         supported = [claim for claim in claims if claim.verification == "verified"]
         unsupported = any(claim.verification == "unverified" for claim in claims)
-        unsafe_summary = has_figures(analysis.summary)
+        unsafe_summary = has_quantity(analysis.summary)
         if not supported:
             summary = "Assessment withheld because no supported financial result was selected."
         elif unsupported or unsafe_summary:

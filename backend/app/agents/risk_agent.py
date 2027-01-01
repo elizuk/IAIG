@@ -15,7 +15,12 @@ from app.models.schemas import (
 )
 from app.observations import current_run
 from app.prompts import load_prompt
-from app.services.claim_verification import metric_lookup, metric_sources, verify_risks
+from app.services.claim_verification import (
+    has_quantity,
+    metric_lookup,
+    metric_sources,
+    verify_risks,
+)
 from app.services.llm_provider import LLMProvider, LLMUnavailable, get_llm_provider
 from app.tools.document_search import DOCUMENT_TOOL, MAX_SEARCHES, DocumentSearch
 from app.tools.sec_edgar import FilingDocument
@@ -183,7 +188,7 @@ class RiskAgent:
                 if c.evidence_ids
             ]
         resolve_aliases(analysis, aliases)
-        facts, risks, rejected = verify_risks(metrics, analysis, report.sources, search.fiscal_year)
+        facts, risks, rejected = verify_risks(metrics, analysis, report.sources)
         limitations.extend(rejected)
         usable = [r for r in risks if r.interpretation.verification == "unchecked"]
         if not report.limitations:
@@ -198,7 +203,13 @@ class RiskAgent:
             ):
                 report.limitations.append("no_document_citations")
         if usable:
-            summary = f"Model interpretation (unchecked)\n{usable[0].interpretation.statement}"
+            texts = (r.interpretation.statement for r in usable)
+            lead = next((text for text in texts if not has_quantity(text)), None)
+            summary = (
+                f"Model interpretation (unchecked)\n{lead}"
+                if lead
+                else "Risk summary withheld. Review the quantitative statements."
+            )
             status = "partial" if limitations or report.limitations else "complete"
         else:
             summary = "No supported risk identified. This does not establish safety."
