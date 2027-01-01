@@ -324,7 +324,7 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Implement [standalone Risk analysis](docs/architecture.md#standalone-risk-agent) with ordered exposures, individual assessments and conditional scenarios.
 - [x] Check evidence for each statement and separate missing information from identified risks.
 - [x] Test `--risk`, retrieval budgets, verification and abstention offline.
-- [ ] Evaluate Risk v1 live. Review company-specific downside factors, materiality, uncertainty, retrieval relevance and support for scenarios.
+- [ ] Evaluate the prepared [Risk v2 prompt](backend/app/prompts/risk_analysis.v2.md) live against the [v1 replay](docs/evaluation.md#offline-replay-of-analytical-verification). Review materiality, distinct downside insights, retrieval relevance and direct support for interpretations and scenarios.
 
 ### Phase 6.4 – Workflow Integration
 

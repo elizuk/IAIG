@@ -109,7 +109,7 @@ def test_complete_risk_and_bounded_snapshot(request_data, local_index):
     assert len(calls) == 3
     assert [c.kwargs["tools"] for c in calls] == [[DOCUMENT_TOOL], [DOCUMENT_TOOL], None]
     assert [c.kwargs["required_tool"] for c in calls] == [DOCUMENT_TOOL["name"], None, None]
-    assert all(c.kwargs["prompt_revision"] == "uc1_system@v1+risk_analysis@v1" for c in calls)
+    assert all(c.kwargs["prompt_revision"] == "uc1_system@v1+risk_analysis@v2" for c in calls)
     replay = calls[-1].args[0][2:]
     for turn in (first, second):
         assert replay[:2] == turn.output_items
