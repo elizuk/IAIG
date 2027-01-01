@@ -439,10 +439,52 @@ class MarketFinding(AgentFinding):
     limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
+MAX_RISKS = 5
+
+
+class RiskStatement(BaseModel, extra="forbid"):
+    """One exposure and the model's unchecked assessment of downside materiality."""
+
+    category: Literal["financial", "business", "market", "external"]
+    assessment: Literal["LOW", "MODERATE", "HIGH", "UNKNOWN"]
+    interpretation: ClaimStatement
+    scenario: ClaimStatement | None = None
+
+    @model_validator(mode="after")
+    def validate_kinds(self) -> "RiskStatement":
+        if self.interpretation.kind != "interpretation":
+            raise ValueError("A risk requires an interpretation.")
+        if self.scenario is not None and self.scenario.kind != "scenario":
+            raise ValueError("A downside scenario must have kind scenario.")
+        return self
+
+
+class RiskAnalysis(BaseModel, extra="forbid"):
+    """Raw exposures in descending order of materiality, or none for abstention."""
+
+    risks: list[RiskStatement] = Field(max_length=MAX_RISKS)
+
+    def statements(self) -> list[ClaimStatement]:
+        return [
+            statement
+            for risk in self.risks
+            for statement in (risk.interpretation, risk.scenario)
+            if statement is not None
+        ]
+
+
+class RiskItem(RiskStatement):
+    interpretation: Claim
+    scenario: Claim | None = None
+
+
 class RiskFinding(AgentFinding):
     """Output from the investment risk branch."""
 
     agent: str = "risk"
+    risks: list[RiskItem] = Field(default_factory=list, max_length=MAX_RISKS)
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    retrieval: RetrievalReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReviewFinding(AgentFinding):

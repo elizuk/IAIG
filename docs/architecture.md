@@ -195,6 +195,12 @@ The summary must repeat an unchecked interpretation citing market or P/E evidenc
 
 Each supported area needs an `unchecked` interpretation citing a return for performance, volatility or drawdown for market risk, or annual P/E together with revenue growth, net income change or operating margin for valuation. One interpretation can cover several areas. Facts and scenarios do not count. Omissions make the finding partial. These checks establish reference coverage only. They cannot establish whether the reasoning follows from the cited metrics.
 
+### Risk contracts
+
+`RiskAnalysis` accepts up to five ordered exposures or an empty list. Each interpretation and optional scenario carries its own metric aliases and passage IDs. After alias resolution, `verify_risks` returns shared metric facts, ordered `RiskItem` entries and limitations for `RiskFinding`. Business and external interpretations require a retrieved passage. Financial and market interpretations can rely on metrics alone.
+
+Reviewer and Decision should use only `verified` facts. Consider an assessment only with an `unchecked` interpretation and a scenario only when both statements are `unchecked`. These judgments still need semantic review. `UNKNOWN` means an identified exposure has uncertain downside materiality. Missing data alone belongs in limitations. An omitted interpretation removes its risk. An `unverified` interpretation remains inspectable without its scenario and cannot support a summary. A rejected scenario leaves its interpretation intact. Decision assigns overall investment risk.
+
 ## Target architecture
 
 Fundamental, Market and Risk findings are intermediate inputs for Reviewer and Decision. Prioritize accurate facts, traceable evidence and relevant relationships. Keep enough reasoning, uncertainty and limitations to assess each claim. Repetition consumes downstream context and increases cost. End-user readability is secondary here. Decision and the presentation layer will turn reviewed findings into a concise, accessible report.
