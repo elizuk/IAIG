@@ -4,15 +4,11 @@ import json
 import logging
 import time
 
-from pydantic import Field, create_model
-
+from app.agents.metric_prompt import analysis_schema, metric_entries, resolve_aliases
 from app.models.schemas import (
     AnalysisContext,
     AnalysisRequest,
-    AnnualPE,
     Claim,
-    ClaimStatement,
-    ClosingPrice,
     FinancialFact,
     FinancialIndicator,
     FundamentalAnalysis,
@@ -38,19 +34,6 @@ from app.tools.sec_edgar import FilingDocument
 
 
 logger = logging.getLogger(__name__)
-
-
-def _analysis_schema(aliases: list[str]) -> type[FundamentalAnalysis]:
-    # Constrain generation, but keep per-reference rejection for nonconforming responses.
-    constraint = {"items": {"type": "string", "enum": aliases}} if aliases else {"maxItems": 0}
-    refs = (list[str], Field(json_schema_extra=constraint))
-    statement = create_model("ClaimStatement", __base__=ClaimStatement, metric_refs=refs)
-    return create_model(
-        "FundamentalAnalysis",
-        __base__=FundamentalAnalysis,
-        selected_metrics=refs,
-        claims=(list[statement], ...),
-    )
 
 
 def _tool_output(
@@ -148,40 +131,11 @@ class FundamentalAgent:
             remaining[DOCUMENT_TOOL["name"]] = MAX_SEARCHES
         metrics = metric_lookup(request.context)
         aliases = {f"m{i:02}": ref for i, ref in enumerate(metrics, 1)}
-        schema = _analysis_schema(list(aliases))
+        schema = analysis_schema(FundamentalAnalysis, list(aliases))
         snapshot = request.context.model_dump(
             mode="json", include={"listing", "issues", "gathered_at"}
         )
-        # Formulas, inputs and source metadata remain available through the tool.
-        snapshot["metrics"] = {}
-        for alias, ref in aliases.items():
-            item = metrics[ref]
-            entry = item.model_dump(
-                mode="json",
-                exclude_none=True,
-                include={
-                    "metric",
-                    "period_end",
-                    "comparison_period_end",
-                    "report_date",
-                    "session_date",
-                    "value",
-                    "unit",
-                    "close",
-                    "currency",
-                    "fiscal_year",
-                    "period_start",
-                    "comparison_period_start",
-                    "status",
-                    "reason",
-                },
-            )
-            entry.setdefault("status", "available")
-            if isinstance(item, ClosingPrice):
-                entry["metric"] = "close"
-            if isinstance(item, AnnualPE) and item.price:
-                entry["session_date"] = item.price.session_date.isoformat()
-            snapshot["metrics"][alias] = entry
+        snapshot["metrics"] = metric_entries(metrics, aliases)
         input_items: list[dict] = [
             ChatMessage(role="system", content=system.text).model_dump(),
             ChatMessage(
@@ -222,13 +176,7 @@ class FundamentalAgent:
                     remaining[call.name] -= 1
                 input_items.append(_tool_output(request.context, call, search, rejected))
 
-        def resolve(ref: str) -> str:
-            # Unknown input must never pass through as a valid canonical key.
-            return aliases.get(ref, f"invalid:{ref}" if ref in metrics else ref)
-
-        analysis.selected_metrics = [resolve(ref) for ref in analysis.selected_metrics]
-        for claim in analysis.claims:
-            claim.metric_refs = [resolve(ref) for ref in claim.metric_refs]
+        resolve_aliases(analysis, aliases)
 
         report = search.report if search else None
         if trace := current_run.get():

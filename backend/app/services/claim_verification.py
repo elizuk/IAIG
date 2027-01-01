@@ -84,7 +84,7 @@ def format_value(value: Decimal, unit: str) -> str:
     return text + suffix
 
 
-def _sources(item: MetricResult) -> list[str]:
+def metric_sources(item: MetricResult) -> list[str]:
     if isinstance(item, MarketIndicator):
         return [item.evidence.evidence_id] if item.supports_fact and item.evidence else []
     if not isinstance(item, FinancialIndicator):
@@ -157,7 +157,7 @@ def verify_claims(
         if isinstance(item, (FinancialIndicator, MarketIndicator)) and item.status == "unavailable":
             missing.setdefault(item.reason or "No reason supplied.", set()).add(item.metric)
             continue
-        ids = _sources(item) if item else []
+        ids = metric_sources(item) if item else []
         facts[ref] = Claim(
             kind="fact",
             metric_refs=[ref],

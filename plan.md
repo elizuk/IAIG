@@ -307,12 +307,13 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 ### Phase 6.2 – Market Agent
 
 - [x] Verify market indicator references and mixed financial and market claims offline.
-- [ ] Define the Market agent's responsibilities.
-- [ ] Provide access to historical market indicators and valuation data.
+- [x] Define the Market agent's responsibilities.
+- [x] Provide access to historical market indicators and valuation data.
 - [ ] Provide access to recent company disclosures and available news.
-- [ ] Implement structured market analysis.
-- [ ] Require evidence for material claims.
-- [ ] Test the Market agent.
+- [x] Implement standalone structured market analysis.
+- [x] Require metric references for material market and valuation claims.
+- [x] Test the standalone Market agent with fixed responses.
+- [ ] Expose Market analysis through the CLI and validate interpretation quality live.
 
 ### Phase 6.3 – Risk Agent
 

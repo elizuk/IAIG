@@ -147,7 +147,7 @@ Results contain untrusted passages and citations in descending cosine similarity
 | [`app/services/market_calculator.py`](../backend/app/services/market_calculator.py) | Price returns, historical volatility and closing-price drawdowns |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
-| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | LangGraph scaffold. The Fundamental agent interprets one `AnalysisContext`. Market, Risk, Reviewer and Decision remain placeholders. The workflow still accepts a subject and does not yet pass a snapshot. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Fundamental and Market can independently interpret an `AnalysisContext`. The LangGraph scaffold still passes only a subject. Risk, Reviewer and Decision remain placeholders. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
 | [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings, versioned indexing and filing-scoped dense retrieval |
@@ -184,6 +184,12 @@ Selected or cited unavailable indicators share one entry per reason in `fundamen
 Model statements allow digits only in fiscal year labels supported by cited metrics or retrieved passages. For the selected 10-K, annual facts matching its accession, URL, filing date and reporting end must agree on one fiscal year. The submission year alone is insufficient. This check can flag section numbers and misses numbers written in words.
 
 Unsupported claims or digits in the summary trigger a deterministic fallback with up to four verified results, preferring recent periods across distinct financial areas. Incomplete retrieval or no verified facts also suppress the model summary. Limitations remain visible and the finding stays partial.
+
+### Standalone Market agent
+
+The [Market agent](../backend/app/agents/market_agent.py) interprets overlapping price returns, historical volatility, closing drawdowns and annual valuation context. It needs a sourced market indicator or annual P/E with at least one supported operating result. Otherwise it returns `unavailable` without a model call.
+
+One structured call receives the company and listing, dated close, six market metrics when present, annual P/E, the latest two revenue growth and net income changes, three operating margins and relevant issues. It uses no tools or retrieval. Only offered aliases can support facts. The summary must repeat an unchecked interpretation citing market or P/E evidence. Unsupported claims or figures suppress the summary. Coverage gaps and rejected output produce partial findings. Citation checks cannot establish whether the interpretation follows from its premises.
 
 ## Target architecture
 

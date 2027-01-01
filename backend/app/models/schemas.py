@@ -436,6 +436,7 @@ class MarketFinding(AgentFinding):
     """Output from the market context branch."""
 
     agent: str = "market"
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class RiskFinding(AgentFinding):
