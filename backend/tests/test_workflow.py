@@ -61,6 +61,5 @@ def test_retriever_targets_internal_qdrant_hostname(monkeypatch):
     retriever = QdrantRetriever()
 
     assert retriever.url == "http://qdrant:6333"
-    with pytest.raises(NotImplementedError):
-        retriever.search([0.1, 0.2])
+    assert retriever.collection == "documents"
     get_settings.cache_clear()

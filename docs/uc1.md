@@ -6,7 +6,7 @@ UC1 is the target investment-analysis use case. The user enters one value, a US-
 
 The target user is someone assessing one US-listed operating company for a medium- or long-term holding decision. They need a reasoned view of investment horizon, risk, and attractiveness at the observed price, with sources they can check. Today that work is split across SEC filings, market prices, and hand-built calculations. Reported figures, filing narrative, and data gaps are easy to mix together, and a conclusion can look firmer than the evidence allows.
 
-IAIG takes one company name or ticker, builds one dated snapshot, calculates the agreed indicators in Python, and returns a saved report. The report suggests a horizon, assesses risk and attractiveness, cites material claims, and marks missing or conflicting data. Unknown and ambiguous names get a clear lookup result. Unsupported instruments stay outside the analysis.
+The target report uses one dated snapshot and indicators calculated in Python. The report suggests a horizon, assesses risk and attractiveness, cites material claims, and marks missing or conflicting data. Unknown and ambiguous names get a clear lookup result. Unsupported instruments stay outside the analysis.
 
 GenAI is used for interpretation, comparison, and synthesis: reading relevant filing passages, weighing fundamental, market, and risk findings, checking contradictions, and writing the thesis with its limits. Deterministic code remains responsible for lookup, eligibility, financial calculations, evidence identifiers, and numerical checks. A plain language-model answer is not enough for UC1, because material claims must stay tied to verifiable sources and calculated values.
 
@@ -19,7 +19,7 @@ The CLI and FastAPI return a shared `AnalysisContext` for eligible US-listed com
 - An unknown listing returns a lookup error. An ambiguous name returns candidate listings so the caller can refine the input with a ticker.
 - A listing that fails eligibility checks returns an instrument issue. After verification, missing, conflicting, stale and unsupported inputs are flagged while supported results remain available.
 
-See the [acquisition flow](architecture.md#company-acquisition-workflow) and [verification commands](../README.md#cli-and-api-verification).
+The [CLI Fundamental prototype](architecture.md#fundamental-prototype) resolves model-selected financial facts in Python and checks references on qualitative claims. The full report remains planned. See the [acquisition flow](architecture.md#company-acquisition-workflow) and [verification commands](../README.md#cli-and-api-verification).
 
 ## Target report
 
@@ -80,6 +80,6 @@ Derive the investment horizon from the thesis. Use **medium-term** for at least 
 
 ### Evaluation
 
-Initially focus on non-financial operating companies. Use the same cases and freeze input snapshots and document versions for reproducibility. The four variants in [Phase 10](../plan.md#phase-102--comparative-evaluation) are a plain LLM, a single agent without RAG, a single agent with RAG, and the complete multi-agent workflow with RAG. Compare factual and calculation correctness, source attribution and evidence quality, risk coverage, unsupported claims, report completeness, execution time, and cost. Record each run in the [shared evaluation format](evaluation.md).
+Initially focus on non-financial operating companies. Use the same cases and freeze input snapshots and document versions for reproducibility. The four variants in [Phase 10](../plan.md#phase-102--comparative-evaluation) are a plain LLM, a single agent without RAG, a single agent with RAG, and the complete multi-agent workflow with RAG. Compare factual and calculation correctness, source attribution and evidence quality, risk coverage, unsupported claims, report completeness, execution time, and cost. The [evaluation runner](evaluation.md) covers the first three variants.
 
 Portfolio monitoring, screening, and trading are outside the TEG MVP. See [architecture](architecture.md) for the implementation and current status.

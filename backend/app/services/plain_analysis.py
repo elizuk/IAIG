@@ -20,7 +20,7 @@ def run_plain_analysis(
     provider: LLMProvider | None = None,
 ) -> PlainAnalysisResult:
     """Ask the model for a UC1 assessment without a snapshot, tools or retrieval."""
-    system = load_prompt("uc1_system")
+    system = load_prompt("plain_system")
     task = render_prompt("plain_analysis", subject=subject)
     prompt_revision = f"{system.revision_id}+{task.revision_id}"
     result = (provider or get_llm_provider()).complete(

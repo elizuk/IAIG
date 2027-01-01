@@ -13,6 +13,7 @@ from app.models.schemas import (
     DataIssue,
     InstrumentIdentity,
 )
+from app.observations import current_run
 from app.services.company_catalog import CompanyCatalog, get_company_catalog
 from app.services.financial_calculator import (
     calculate_annual_pe,
@@ -28,6 +29,7 @@ from app.services.financial_facts import (
 )
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
 from app.tools.sec_edgar import (
+    FilingDocument,
     SecCatalogUnavailable,
     SecCompanyFactsUnavailable,
     SecEdgarClient,
@@ -127,9 +129,13 @@ class CompanySnapshotService:
         Instrument verification gates both provider calls. After verification,
         a failure in one provider leaves the other provider's data usable.
         """
+        return self.gather_with_document(query)[0]
+
+    def gather_with_document(self, query: str) -> tuple[AnalysisContext, FilingDocument | None]:
+        """Return the snapshot and the same eligible 10-K used for cover verification."""
         logger.info("Snapshot started")
         try:
-            snapshot = self._gather(query)
+            snapshot, document = self._gather(query)
         except SnapshotLookupError as exc:
             logger.info("Snapshot lookup failed code=%s", exc.code)
             raise
@@ -141,9 +147,9 @@ class CompanySnapshotService:
             snapshot.company.cik,
             len(snapshot.issues),
         )
-        return snapshot
+        return snapshot, document
 
-    def _gather(self, query: str) -> AnalysisContext:
+    def _gather(self, query: str) -> tuple[AnalysisContext, FilingDocument | None]:
         query = query.strip()
         if not 1 <= len(query) <= 200:
             raise SnapshotLookupError(
@@ -179,13 +185,16 @@ class CompanySnapshotService:
                         message="No original 10-K was found.",
                     )
                 )
-                return snapshot
-            verification = self._sec.verify_filing_instrument(filing, ticker=listing.ticker)
+                return snapshot, None
+            if trace := current_run.get():
+                trace.filing = filing.model_dump(mode="json")
+            document = self._sec.get_filing_document(filing)
+            verification = document.verify_instrument(listing.ticker)
         except SecFilingsUnavailable as exc:
             snapshot.issues.append(
                 DataIssue(component="instrument", code="filing_unavailable", message=str(exc))
             )
-            return snapshot
+            return snapshot, None
 
         snapshot.instrument_verification = verification
         # A confirmed cover title still needs issuer and exchange checks.
@@ -200,7 +209,7 @@ class CompanySnapshotService:
                     message="UC1 requires common stock of a company incorporated in a US state or DC.",
                 )
             )
-            return snapshot
+            return snapshot, None
         if (
             verification.status != "confirmed"
             or not jurisdiction
@@ -214,7 +223,7 @@ class CompanySnapshotService:
                     message="The 10-K did not confirm common stock, US incorporation and the catalog exchange.",
                 )
             )
-            return snapshot
+            return snapshot, None
 
         snapshot.instrument = InstrumentIdentity(
             ticker=listing.ticker, exchange=listing.exchange, instrument_type="common_stock"
@@ -283,7 +292,7 @@ class CompanySnapshotService:
             except MarketDataUnavailable as exc:
                 reason = str(exc)
         snapshot.annual_pe = calculate_annual_pe(snapshot, eps, splits, reason)
-        return snapshot
+        return snapshot, document
 
 
 @lru_cache(maxsize=1)

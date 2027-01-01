@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**Planned.** Agent analysis, document retrieval, report generation and saved analysis history. See the [current and target architecture](docs/architecture.md).
+**CLI prototypes.** Offline tests cover plain LLM and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live grounding, multi-agent reports and saved history remain open.
 
 ## Documentation
 
@@ -12,7 +12,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 | --- | --- |
 | [UC1 scope](docs/uc1.md) | User problem, GenAI role, report requirements and acceptance criteria |
 | [Architecture](docs/architecture.md) | Acquisition flow, modules, data contracts, errors and limitations |
-| [Evaluation](docs/evaluation.md) | Shared result format and the first reference cases |
+| [Evaluation](docs/evaluation.md) | Comparative runner, reference cases and preliminary AAPL findings |
 | [Provider fixtures](backend/tests/fixtures/README.md) | Sources and expected values for the recorded test case |
 | [Contributor instructions](AGENTS.md) | Repository rules and required checks |
 | [Coding-agent report](AGENTS_REPORT.md) | Historical account of agent use |
@@ -25,9 +25,10 @@ Startup, health checks and automated backend tests require no provider credentia
 | --- | --- |
 | `SEC_USER_AGENT` | Before live SEC requests. Use the team's name and a real contact email for the HTTP User-Agent. Public EDGAR endpoints require no API key. |
 | `MARKET_DATA_API_KEY` | To include a live closing price. Supply a Massive key with access to US stock daily bars. Annual P/E also requires access to stock splits. With an empty value, a verified instrument can still return SEC financial facts and a `missing_api_key` issue. |
-| `LOG_LEVEL` | Optional. Defaults to `INFO`. Logs record operation names, CIKs, error codes, model settings, latency and token counts. They do not record API keys, the SEC contact header, prompt text or completion text. |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Set `LLM_PROVIDER=openai` and an OpenAI API key for live completions. `LLM_MODEL` defaults to `gpt-6.2-sol`. Completions use a 30-second timeout, 4096 max output tokens and medium reasoning effort. Temperature is omitted because GPT-6.2 Sol with reasoning does not accept a custom value. Leave the provider and key empty for startup, health checks and automated tests. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Reserved for future retrieval. Leave them empty for current usage. |
+| `LOG_LEVEL` | Optional. Defaults to `INFO`. See [logging and model settings](docs/architecture.md#current-architecture). |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Model modes use `openai`, an OpenAI key and the development default `gpt-6-luna`. Model calls incur API charges. |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL` | Only `--fundamental-rag` can trigger paid filing and query embeddings from the CLI. Use `openai`, `text-embedding-3-small` and the same `LLM_API_KEY`. |
+| `QDRANT_URL` | For host access to Compose, use `http://127.0.0.1:6333`. Compose sets the internal URL automatically. |
 
 For host runs, shell variables override `backend/.env`, the root `.env`, and the code defaults, in that order. Compose loads the root `.env` into the backend and sets its own database path and internal service URLs. Restart the host process or recreate the backend container after changing settings.
 
@@ -63,12 +64,12 @@ Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scri
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m pytest
+python -m pytest -q
 ```
 
 Direct backend and frontend dependencies are pinned in `backend/requirements.txt`, `backend/requirements-dev.txt` and `frontend/requirements.txt`. Transitive packages are resolved from those pins and are not listed separately.
 
-Run the suite from `backend/`. After dependency installation it needs no provider credentials, network requests or running services. It exercises FastAPI and the CLI with [recorded provider responses](backend/tests/fixtures/README.md). LLM provider tests mock OpenAI Responses API payloads, including timeouts and invalid structured output. Fundamental agent tests cover complete and incomplete snapshots with mocked completions. Run `python -m pytest tests/test_company_snapshot.py` for acquisition, `python -m pytest tests/test_fundamental_agent.py` for the Fundamental agent and `python -m pytest tests/test_workflow.py` for the LangGraph scaffold.
+The suite uses [fixed provider responses](backend/tests/fixtures/README.md) and mocked OpenAI turns. It runs offline from `backend/` without services. Focus on `tests/test_company_snapshot.py`, `tests/test_fundamental_agent.py` or `tests/test_workflow.py` as needed.
 
 To run FastAPI locally, set `DATABASE_PATH` to `data/investments.db` with `export DATABASE_PATH=data/investments.db` in Bash or `$env:DATABASE_PATH = "data/investments.db"` in PowerShell. This keeps SQLite under `backend/data/` when the root `.env` contains the Docker path.
 
@@ -98,13 +99,16 @@ With the live provider settings configured, run from `backend/`.
 python -m app.cli AAPL
 python -m app.cli "Apple Inc."
 python -m app.cli AAPL --fundamental
+python -m app.cli AAPL --fundamental-rag
 python -m app.cli AAPL --plain
 ```
 
-In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. The CLI runs independently of the HTTP server. `--fundamental` gathers the same snapshot, then runs the single-agent Fundamental baseline without RAG. `--plain` asks the model using only the company name or ticker. Both LLM paths need `LLM_PROVIDER=openai` and `LLM_API_KEY`. The default snapshot command still runs without an LLM key. On Windows, set `PYTHONIOENCODING=utf-8` in the CLI process when capturing output that a reader expects in UTF-8.
+`--plain` sends only the query with baseline prompts. `--fundamental` adds claims and verification labels to the snapshot. For `--fundamental-rag`, first run `docker compose up -d qdrant` from the repository root. Check `fundamental.retrieval` for search calls, index reuse, sources and limitations.
 
-For HTTP, use the [interactive API docs](http://127.0.0.1:8000/docs) or the lookup and snapshot URLs in the Compose table. Check that the name and ticker resolve to CIK `0000320193` and ticker `AAPL`. In the snapshot, check the instrument, close and session date, fiscal periods, sources and `issues`. Live prices and latest filings vary. The offline integration test covers the same paths, including ambiguous lookup and partial results. See [HTTP status and CLI exit codes](docs/architecture.md#errors-and-partial-results).
+In a running Compose stack, use `docker compose exec -T backend python -m app.cli AAPL` from the repository root. For UTF-8 capture on Windows, set `PYTHONIOENCODING=utf-8`.
+
+Compare the [API results](http://127.0.0.1:8000/docs) with the CLI. Both queries should resolve to AAPL, CIK `0000320193`. Check session and filing dates, sources and issues. Live values vary. See [HTTP status and CLI exit codes](docs/architecture.md#errors-and-partial-results).
 
 ## Contributing
 
-Start with the [UC1 scope](docs/uc1.md) and [module map](docs/architecture.md#module-responsibility-map). Trace the route or CLI through the acquisition service to the relevant provider or normalizer. For provider changes, extend fixed-response tests for both success and the affected failure. Record the source for new fixtures and keep live calls outside automated tests. Follow the [verification requirements](AGENTS.md#verification) and record what you actually checked.
+Start with the [UC1 scope](docs/uc1.md) and [module map](docs/architecture.md#module-responsibility-map). Extend fixed-response tests for provider changes, record fixture sources and keep live calls outside automated tests. Follow the [verification requirements](AGENTS.md#verification) and record what you actually checked.

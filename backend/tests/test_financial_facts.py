@@ -501,3 +501,16 @@ def test_incompatible_operating_cash_flow(problem):
     else:
         operating.unit = "EUR"
     assert all(r.value is None and r.reason for r in calculate_cash_flow(facts, FILING.report_date))
+
+
+def test_zero_paper_and_overlapping_current_debt_do_not_establish_short_borrowings(balance_sheet):
+    concepts = balance_sheet["facts"]["us-gaap"]
+    concepts["CommercialPaper"]["units"]["USD"][0]["val"] = 0
+    concepts["DebtCurrent"] = deepcopy(concepts["LongTermDebtCurrent"])
+    balances = normalize_balance_sheet_facts(balance_sheet, FILING)
+    assert "short_term_borrowings" in balances[1]
+    assert calculate_financial_health(*balances)[0].value is None
+    concepts["ShortTermBorrowings"] = deepcopy(concepts["CommercialPaper"])
+    balances = normalize_balance_sheet_facts(balance_sheet, FILING)
+    assert not balances[1]
+    assert calculate_financial_health(*balances)[0].value == (10912 + 85750) * 1_000_000

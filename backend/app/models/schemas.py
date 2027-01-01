@@ -1,5 +1,6 @@
 """Schemas for HTTP responses, company and instrument data, and the agent scaffold."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -178,23 +179,26 @@ class BalanceSheetFact(BaseModel):
         return self
 
 
+IndicatorMetric = Literal[
+    "net_profit_margin",
+    "operating_margin",
+    "revenue_growth_yoy",
+    "net_income_change",
+    "operating_income_change",
+    "total_debt",
+    "net_debt",
+    "debt_to_equity",
+    "current_ratio",
+    "annual_pe",
+    "free_cash_flow",
+    "free_cash_flow_margin",
+]
+
+
 class FinancialIndicator(BaseModel):
     """One financial result with the reported facts considered for it."""
 
-    metric: Literal[
-        "net_profit_margin",
-        "operating_margin",
-        "revenue_growth_yoy",
-        "net_income_change",
-        "operating_income_change",
-        "total_debt",
-        "net_debt",
-        "debt_to_equity",
-        "current_ratio",
-        "annual_pe",
-        "free_cash_flow",
-        "free_cash_flow_margin",
-    ]
+    metric: IndicatorMetric
     value: Decimal | None = Field(allow_inf_nan=False)
     unit: Literal["%", "USD", "ratio"] = "%"
     period_start: date | None = None
@@ -286,11 +290,20 @@ class CompanySnapshot(BaseModel):
     issues: list[DataIssue] = Field(default_factory=list)
 
 
+FinancialResult = AnnualPE | FinancialIndicator | FinancialFact | BalanceSheetFact | ClosingPrice
+
+
 class AnalysisContext(CompanySnapshot):
     """The latest snapshot plus earlier annual facts and all annual performance results."""
 
     historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
     performance: list[FinancialIndicator] = Field(default_factory=list)
+
+    def indicators(self) -> list[FinancialIndicator]:
+        results = [*self.performance, *self.financial_health, *self.cash_flow]
+        if self.annual_pe is not None:
+            results.append(self.annual_pe)
+        return results
 
 
 class AnalysisRequest(BaseModel):
@@ -303,28 +316,38 @@ class AnalysisRequest(BaseModel):
 # Contracts used by the placeholder agent workflow
 
 
-class Claim(BaseModel):
-    """One agent statement, distinguished as a fact, interpretation or scenario."""
+_EVIDENCE_ID = r"^ev_[0-9a-f]{16}$"
+
+
+class ClaimStatement(BaseModel, extra="forbid"):
+    """Raw model statement. Citation failures are evaluated per claim."""
 
     statement: str = Field(min_length=1)
     kind: Literal["fact", "interpretation", "scenario"]
+    metric_refs: list[str]
+    evidence_ids: list[str] = Field(
+        json_schema_extra={"items": {"type": "string", "pattern": _EVIDENCE_ID}}
+    )
+
+
+class Claim(ClaimStatement):
+    metric_refs: list[str] = Field(default_factory=list)
+    result: FinancialResult | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_ids: list[str] = Field(default_factory=list)
     verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
-    @field_validator("evidence_ids")
-    @classmethod
-    def evidence_ids_match_the_run_format(cls, evidence_ids: list[str]) -> list[str]:
-        for evidence_id in evidence_ids:
-            if not evidence_id or len(evidence_id) != 19 or not evidence_id.startswith("ev_"):
-                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
-            if any(character not in "0123456789abcdef" for character in evidence_id[3:]):
-                raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
-        return evidence_ids
-
     @model_validator(mode="after")
-    def facts_cite_evidence(self) -> "Claim":
+    def validate_evidence(self) -> "Claim":
+        if self.verification == "unverified":
+            return self
+        if self.verification == "verified" and (
+            self.kind != "fact" or self.result is None or len(self.metric_refs) != 1
+        ):
+            raise ValueError("Verified facts require one resolved financial result.")
         if self.kind == "fact" and not self.evidence_ids:
             raise ValueError("A fact requires at least one evidence id.")
+        if any(not re.fullmatch(_EVIDENCE_ID, item) for item in self.evidence_ids):
+            raise ValueError("Evidence ids use the ev_ prefix and 16 hexadecimal characters.")
         return self
 
 
@@ -338,17 +361,28 @@ class AgentFinding(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
-class FundamentalAnalysis(BaseModel):
+class FundamentalAnalysis(BaseModel, extra="forbid"):
     """Structured model output for one fundamental assessment."""
 
     summary: str = Field(min_length=1)
-    claims: list[Claim] = Field(default_factory=list)
+    selected_metrics: list[str]
+    claims: list[ClaimStatement]
+
+
+class RetrievalReport(BaseModel):
+    calls: int = 0
+    index_reused: bool | None = None
+    version: str | None = None
+    sources: list[Evidence] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
 
 
 class FundamentalFinding(AgentFinding):
     """Output from the company fundamentals branch."""
 
     agent: str = "fundamental"
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    retrieval: RetrievalReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class MarketFinding(AgentFinding):

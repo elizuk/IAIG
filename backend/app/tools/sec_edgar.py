@@ -84,12 +84,26 @@ def verify_instrument_type(
             # Collapse identical tags while preserving conflicting values for validation.
             rows.setdefault(context, {}).setdefault(field, set()).add(value)
 
-    matching_contexts = [
-        context
-        for context, row in rows.items()
-        if {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
-        == {symbol.replace(".", "-")}
-    ]
+    matching_contexts = []
+    for context, row in rows.items():
+        symbols = {value.upper().replace(".", "-") for value in row.get("dei:tradingsymbol", ())}
+        if symbol.replace(".", "-") in symbols:
+            if len(symbols) != 1:
+                return InstrumentVerification(ticker=symbol, status="unconfirmed")
+            matching_contexts.append(context)
+
+    # A filing can reuse the equity symbol for separately registered notes.
+    # Exclude only complete, unambiguous debt rows on the same exchange.
+    if len(matching_contexts) > 1:
+        exchanges = [rows[c].get("dei:securityexchangename", set()) for c in matching_contexts]
+        if len(exchanges[0]) == 1 and all(e == exchanges[0] for e in exchanges):
+            for key in matching_contexts.copy():
+                titles = rows[key].get("dei:security12btitle", set())
+                if len(titles) == 1 and re.fullmatch(
+                    r"\d+(?:\.\d+)?% (?:notes|bonds|debentures) due \d{4}", next(iter(titles)), re.I
+                ):
+                    matching_contexts.remove(key)
+
     # A missing or ambiguous context cannot establish an instrument type.
     if len(matching_contexts) != 1:
         return InstrumentVerification(ticker=symbol, status="unconfirmed")
@@ -125,7 +139,7 @@ def verify_instrument_type(
         instrument_type=instrument_type,
         single_common_class=bool(
             re.fullmatch(
-                r"common (?:stock|shares)(?:,? (?:\$[0-9.]+|no) par value(?: per share)?)?",
+                r"common (?:stock|shares)(?:,? (?:\$ ?[0-9.]+|no) par value(?: per share)?)?",
                 title_key,
             )
             and all(
@@ -153,6 +167,22 @@ def verify_instrument_type(
             ),
         ),
     )
+
+
+class FilingDocument(BaseModel):
+    """The selected primary document, kept outside the serialized snapshot."""
+
+    filing: FilingReference
+    html: str = Field(repr=False)
+
+    def verify_instrument(self, ticker: str) -> InstrumentVerification:
+        return verify_instrument_type(
+            self.html,
+            ticker=ticker,
+            filing_url=str(self.filing.url),
+            accession_number=self.filing.accession_number,
+            filed_on=self.filing.filed_on,
+        )
 
 
 class SecEdgarClient:
@@ -311,6 +341,9 @@ class SecEdgarClient:
         self, filing: FilingReference, *, ticker: str
     ) -> InstrumentVerification:
         """Download the selected filing and verify the ticker against its cover page."""
+        return self.get_filing_document(filing).verify_instrument(ticker)
+
+    def get_filing_document(self, filing: FilingReference) -> FilingDocument:
         document_url = str(filing.url)
         try:
             response = provider_get(
@@ -323,10 +356,4 @@ class SecEdgarClient:
             )
             raise SecFilingsUnavailable("Could not load the SEC filing document.") from exc
 
-        return verify_instrument_type(
-            response.text,
-            ticker=ticker,
-            filing_url=document_url,
-            accession_number=filing.accession_number,
-            filed_on=filing.filed_on,
-        )
+        return FilingDocument(filing=filing, html=response.text)
