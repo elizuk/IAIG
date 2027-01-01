@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -143,3 +144,160 @@ def test_invalid_response(monkeypatch, content):
     with pytest.raises(MarketDataUnavailable) as error:
         MarketDataClient(api_key="fixture-key").get_previous_close("AAPL")
     assert error.value.code == "invalid_response"
+
+
+START = date(2026, 12, 3)
+END = date(2026, 12, 8)
+# Friday midnight ET and Sunday 9 p.m. ET (Monday's session).
+FRIDAY = int(datetime(2026, 12, 4, 5, tzinfo=UTC).timestamp() * 1000)
+MONDAY = int(datetime(2026, 12, 7, 2, tzinfo=UTC).timestamp() * 1000)
+
+
+@pytest.fixture
+def history(monkeypatch):
+    payload = {
+        "status": "OK",
+        "ticker": "AAPL",
+        "adjusted": True,
+        "resultsCount": 1,
+        "results": [{"t": FRIDAY, "c": 100, "v": 0}],
+    }
+
+    def respond(request):
+        return httpx.Response(200, text=json.dumps(payload))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        monkeypatch.setattr(httpx, "get", http.get)
+        yield payload
+
+
+def test_series_request_and_session_transition(monkeypatch):
+    def respond(request):
+        assert request.url.path == "/v2/aggs/ticker/BRK.B/range/1/day/2026-12-03/2026-12-08"
+        assert dict(request.url.params) == {"adjusted": "true", "sort": "asc", "limit": "5000"}
+        assert request.headers["Authorization"] == "Bearer fixture-key"
+        return httpx.Response(
+            200,
+            text=(
+                '{"status":"OK","ticker":"BRK.B","adjusted":true,"resultsCount":2,"results":['
+                f'{{"t":{FRIDAY},"c":337.330000000000001,"v":26294549.514835001}},'
+                f'{{"t":{MONDAY},"c":340}}]}}'
+            ),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        monkeypatch.setattr(httpx, "get", http.get)
+        series = MarketDataClient("fixture-key").get_series(" brk-b ", START, END)
+
+    assert (series.ticker, series.start, series.end) == ("BRK-B", START, END)
+    assert series.adjusted is True
+    assert series.currency == "USD"
+    assert series.source == series.evidence.source == "Massive"
+    assert series.evidence.locator == "results"
+    assert str(series.evidence.url) == (
+        "https://api.massive.com/v2/aggs/ticker/BRK.B/range/1/day/2026-12-03/2026-12-08"
+        "?adjusted=true&sort=asc&limit=5000"
+    )
+    friday, monday = series.points
+    assert friday.session_date == date(2026, 12, 4)
+    assert friday.close == Decimal("337.330000000000001")
+    assert friday.volume == Decimal("26294549.514835001")
+    assert monday.session_date == date(2026, 12, 7)
+    assert monday.close == Decimal("340")
+    assert monday.volume is None
+
+
+def test_series_single_day_with_zero_volume(history):
+    day = date(2026, 12, 4)
+    series = MarketDataClient("fixture-key").get_series("AAPL", day, day)
+    assert series.points[0].volume == Decimal(0)
+
+
+@pytest.mark.parametrize("omit_results", [False, True])
+def test_empty_series(history, omit_results):
+    history.update(resultsCount=0, results=[])
+    if omit_results:
+        del history["results"]
+    assert MarketDataClient("fixture-key").get_series("AAPL", START, END) is None
+
+
+def assert_invalid_series():
+    with pytest.raises(MarketDataUnavailable) as error:
+        MarketDataClient("fixture-key").get_series("AAPL", START, END)
+    assert error.value.code == "invalid_response"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "ERROR"},
+        {"ticker": "MSFT"},
+        {"adjusted": False},
+        {"adjusted": 1},
+        {"resultsCount": 2},
+        {"resultsCount": True},
+        {"results": {}},
+        {"results": [None]},
+        {"results": [{"t": FRIDAY}]},
+        {"next_url": "more"},
+    ],
+)
+def test_invalid_series_response(history, changes):
+    history.update(changes)
+    assert_invalid_series()
+
+
+@pytest.mark.parametrize("field", ["ticker", "adjusted", "resultsCount", "results"])
+def test_missing_series_field(history, field):
+    del history[field]
+    assert_invalid_series()
+
+
+@pytest.mark.parametrize(
+    "timestamps",
+    [
+        [FRIDAY, FRIDAY],
+        [MONDAY, FRIDAY],
+        [FRIDAY - 2 * 86400000],
+        [MONDAY + 2 * 86400000],
+        [True],
+    ],
+)
+def test_invalid_series_dates(history, timestamps):
+    history.update(resultsCount=len(timestamps), results=[{"t": t, "c": 1} for t in timestamps])
+    assert_invalid_series()
+
+
+@pytest.mark.parametrize("field", ["c", "v"])
+@pytest.mark.parametrize("value", [-1, True, "100", None, float("nan"), float("inf")])
+def test_invalid_series_number(history, field, value):
+    history["results"][0][field] = value
+    assert_invalid_series()
+
+
+def test_zero_series_close(history):
+    history["results"][0]["c"] = 0
+    assert_invalid_series()
+
+
+def test_series_preflight(monkeypatch):
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Preflight failure must not contact Massive")
+
+    monkeypatch.setattr(httpx, "get", unexpected_request)
+    with pytest.raises(ValueError):
+        MarketDataClient("fixture-key").get_series("AAPL", END, START)
+    with pytest.raises(MarketDataUnavailable) as error:
+        MarketDataClient("").get_series("AAPL", START, END)
+    assert error.value.code == "missing_api_key"
+
+
+@pytest.mark.parametrize(("status", "code"), [(401, "invalid_api_key"), (403, "access_denied")])
+def test_series_provider_failure(monkeypatch, status, code):
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(status))
+    ) as http:
+        monkeypatch.setattr(httpx, "get", http.get)
+        with pytest.raises(MarketDataUnavailable) as error:
+            MarketDataClient("fixture-key").get_series("AAPL", START, END)
+    assert error.value.code == code

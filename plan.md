@@ -286,18 +286,19 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 
 ### Phase 6.1 – Additional Market Data
 
-- [ ] Verify available Massive endpoints and subscription limitations.
-- [ ] Retrieve historical daily market prices.
+- [x] Verify Massive daily history access for AAPL (2025-11-27 through 2026-12-31, 274 adjusted bars with volume).
+- [ ] Verify remaining Massive endpoint access and subscription limits.
+- [x] Retrieve historical daily market prices with series-level Evidence and mocked acquisition tests.
 - [ ] Use consistently adjusted prices for historical return calculations.
 - [ ] Calculate selected market performance indicators.
 - [ ] Calculate basic historical volatility.
-- [ ] Retrieve trading volume if available.
+- [x] Retrieve trading volume if available.
 - [ ] Retrieve recent 8-K metadata.
 - [ ] Retrieve relevant recent 8-K documents on demand.
 - [ ] Determine whether an additional news provider is necessary.
-- [ ] Link additional market data and documents to Evidence.
+- [ ] Link remaining market data and documents to Evidence.
 - [ ] Extend the shared AnalysisContext.
-- [ ] Test market data processing.
+- [ ] Test market indicator calculations and snapshot integration.
 
 **Optional:** Integrate an external company news provider.
 
