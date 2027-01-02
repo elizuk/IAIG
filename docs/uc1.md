@@ -48,7 +48,9 @@ Use fundamental analysis supported by market analysis and risk assessment. Focus
 | Financial health | Total debt, net debt, debt-to-equity ratio, and current ratio |
 | Cash flow | Free cash flow and free cash flow margin |
 | Valuation | P/E from the observed share price divided by the latest available annual diluted EPS, using compatible share-class and split-adjustment bases. This annual multiple is distinct from trailing-twelve-month P/E and alone supports no valuation judgment or recommendation. |
-| Market and business outlook | Historical returns and volatility. Use relevant SEC filings to assess the business model, competitive position, growth opportunities, material events, and risks. |
+| Market and business outlook | One-month, three-month and one-year price returns, annualized volatility, maximum drawdown and distance from the 52-week closing high. Use SEC filings to assess the business model, growth opportunities, competitive position, material events and risks. |
+
+The [optional market indicators](architecture.md#daily-market-indicators) in the CLI snapshot use split-adjusted closes. Price returns exclude reinvested dividends. Closing-price drawdowns can miss intraday losses.
 
 ### Qualitative assessment
 

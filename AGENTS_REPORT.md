@@ -22,6 +22,10 @@ Codex was particularly helpful with the repetitive work involved in testing exte
 
 It was useful to be able to give Codex a specific failure and ask it to reproduce it. For instance, when we found page numbers mixed into the text of Amazon’s annual report, we could ask for a filter and check that it still kept numbers from financial tables.
 
+We found that more detailed instructions could make the analysis more precise, but the effect on token use depended on how the model handled each task. In our [Market comparison](docs/evaluation.md#standalone-market-agent), the model explained relationships between figures more clearly and repeated fewer definitions. Input tokens rose 15.1%, yet total tokens fell 1.3%. In our [Risk comparison](docs/evaluation.md#standalone-risk-agent), the model explained materiality more clearly and returned 13 risks instead of 17. Output excluding reasoning fell 10.2%, but reasoning tokens rose 20.7% and total tokens rose 7.4%.
+
+We changed the wording and structure together, so prompt length alone tells us little. We judge a prompt by how useful the analysis is, how well the cited evidence supports it, what it costs to run and how much context the next agents need to read.
+
 ## Problems and limitations
 
 During longer sessions, Codex sometimes lost sight of the original project goal. One early proposal asked users for their investment horizon and risk tolerance. Our [use case](docs/uc1.md) requires just a company name or ticker. The application should suggest a horizon and assess the investment’s risk. We had to restate that distinction and remind Codex of earlier design decisions and the TEG assessment criteria.
@@ -40,7 +44,7 @@ We had asked the model to copy exact figures into sentences so the generated cod
 
 We tested the proposed search with [ten questions about Apple’s annual report](docs/evaluation.md#preliminary-aapl-retrieval-experiment). Sometimes a better passage ranked second. A result about competition sounded relevant, but we couldn’t see any competitor names in the excerpts. Even questions about manufacturing electric vehicles and colonizing Mars returned matches. We still need to evaluate how well the agent selects evidence and whether it declines to answer when the passages are insufficient.
 
-We asked Codex to keep supported facts when another claim lacked evidence. Adding a parsing exception for every example looked hard to maintain. Python already had the values and their sources, so we asked Codex to use those directly and let the model choose what mattered and explain why. We can now show `15.06%` while keeping the exact value.
+We asked Codex to keep supported facts when another claim lacked evidence. Python already had the values and sources, so it could show `15.06%` while keeping the exact value. When we reviewed [rejected answers](docs/evaluation.md#offline-replay-of-analytical-verification) and reconsidered the fixes proposed by coding agents, we saw how easily exceptions for individual examples could pile up. We went back to the purpose of the check. Python can verify the figures it calculates and check references. Flagging amounts in model prose for review keeps the code simpler and leaves the meaning of each claim for a separate assessment.
 
 In our [next Apple test](docs/evaluation.md#preliminary-aapl-reliability-check), we recalculated all 14 financial facts and found them correct. Yet the generated checks treated a genuine gap in the debt data and its explanation as unsupported claims. In the retrieval run, asking for just one tool call too many stopped the whole analysis. Our automated tests had passed without anticipating either problem. We asked Codex to report the missing input once and run the permitted calls even when the model asks for too many.
 

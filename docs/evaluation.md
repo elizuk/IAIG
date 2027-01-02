@@ -158,6 +158,95 @@ Some answers confused revenue growth with acceleration. The FY2024 rates below c
 
 A valid passage ID cannot show whether a claim preserves the source's meaning. Future Reviewer tests should check trend direction, causality and scope against these examples. Whether a Reviewer catches such errors remains open.
 
+## Integrated analytical workflow
+
+On 2027-01-02, run `20270102T094048Z-integrated` at `b944555` used the [compiled graph](architecture.md#shared-analysis-workflow) once per company in the order below. AAPL counted as the smoke test. GPT-6 Luna ran Fundamental v9 without retrieval, Market v3 and Risk v2 with two searches each. All four filings required ingestion. The market session was 2026-12-31 throughout.
+
+| Company | Annual period end | Acquisition / parallel stage / total (s) | Three-way overlap (s) | Model calls | LLM tokens | Complete findings |
+|---|---|---|---:|---:|---:|---|
+| AAPL | 2026-09-26 | 2.73 / 15.91 / 18.65 | 7.80 | 5 | 26,832 | Market |
+| MSFT | 2026-06-30 | 4.08 / 17.70 / 21.78 | 6.74 | 5 | 26,814 | Market |
+| NVDA | 2026-01-25 | 2.57 / 19.54 / 22.12 | 4.56 | 6 | 31,030 | None |
+| GOOGL | 2025-12-31 | 2.42 / 12.91 / 15.34 | 6.12 | 6 | 31,441 | None |
+
+All workflows completed. Each acquired one unchanged snapshot, stayed within tool budgets and delivered three intact findings to Reviewer once after all branches finished. Decision remained undecided. Ten findings were partial. No provider errors, acquisition retries or rate limits were observed. Separate branch traces recorded 116,117 LLM tokens and 127,906 embedding tokens over 18 embedding requests. Risk finished last in every run and used 58% of LLM tokens. There was no sequential control. The earlier standalone Risk v2 run reused indexes.
+
+**Four-company observations.** All 156 verified fact entries matched the snapshots, with 106 distinct metric keys. Of 62 model statements including nested risks, 60 remained unchecked. AAPL Risk 2 and GOOGL Risk 3 each cited an unknown passage ID in a scenario and remained unverified. MSFT Fundamental claimed acceleration into FY2025 without an FY2024 growth rate. NVDA Market withheld its summary and Risk left customer concentration unresolved. GOOGL's annual figures lagged the close by a year. Missing debt inputs affected all four. See the run's local `report.md`, `summary.csv` and ticker JSON files under `evaluation/results/` for evidence and measurements.
+
+**Human decision.** We accepted the integrated baseline after reviewing NVDA and GOOGL. Parallel execution preserved evidence, the agents contributed complementary perspectives and we found no material numerical contradictions in those two companies. Partial findings were useful and appropriate. The verifier correctly flagged GOOGL's unsupported scenario citation. We accept the missing NVDA Market summary as a limitation. One attempt per company cannot establish repeatability. NVDA and GOOGL are the default development cases until explicitly expanded. The four-company benchmark is unchanged.
+
+## Standalone Market Agent
+
+**Live comparison.** On 2027-01-01, `gpt-6-luna` ran once per company (AAPL, MSFT, NVDA and GOOGL) per revision. The `market_analysis@v2` CLI run (`20270101T104410102615Z`) supplied the frozen `AnalysisContext` for each corresponding `market_analysis@v3` call (`20270101T110237841946Z-market-v3`). Only the Market prompt changed in the model inputs. Latency below measures model calls because only the CLI acquired data.
+
+Independent recalculation from captured inputs matched all 24 historical values across six indicators per company (monthly, quarterly and annual returns, volatility and both drawdowns) and all three supported annual P/E values. GOOGL's issuer-wide EPS could not be tied to a unique share class. NVDA's v2 CLI exited with code 1 for unrelated missing capital expenditure inputs despite a complete Market finding.
+
+| Original live results | v2 | v3 |
+|---|---:|---:|
+| Verified facts | 56 | 57 |
+| Unchecked interpretations | 14 | 11 |
+| Unverified claims | 0 | 1 |
+| Eligible areas covered | 11/11 | 10/11 |
+| Accepted summaries | 4/4 | 3/4 |
+| Input tokens | 7,168 | 8,248 |
+| Output tokens including reasoning | 9,460 | 8,172 |
+| Total tokens | 16,628 | 16,420 |
+| Interpretation words | 651 | 557 |
+| Mean LLM latency | 7.73 s | 8.74 s |
+
+**Exploratory AI-assisted review.** V3 asked the model to apply methodological constraints silently, explain why relationships matter to investors and flag material reporting gaps. It repeated fewer definitions, related AAPL's improving operations to valuation and contrasted MSFT's price losses with stronger earlier fiscal results. NVDA's answer acknowledged the reporting lag but gave little weight to nearly eleven months between fiscal year-end and the close. Annual earnings alone cannot establish current profitability or relative value. Four pairs cannot establish superiority or semantic correctness.
+
+**Subsequent offline correction.** The digit guard rejected “52-week high” in NVDA's v3 risk interpretation, losing risk coverage and suppressing the summary. With the [label correction](architecture.md#standalone-market-agent), a fixture using the recorded interpretations retained the original evidence, classified risk as unchecked and covered all three areas. The raw v3 summary was unavailable, so its acceptance remains unknown. All four raw v2 replays and fixtures from the other three v3 findings reproduced the saved findings.
+
+**Next review.** Check whether the integrated workflow preserves reporting lags and valuation qualifications before extending valuation inputs.
+
+## Offline replay of analytical verification
+
+The [shared verifier](architecture.md#data-contracts) now warns about likely quantities while leaving prose accuracy for semantic review. Original results below refer to saved outputs. Replays used no live services.
+
+| Risk v1 company | Unchecked interpretations, original → replay | Usable scenarios | Verified facts | Status |
+|---|---:|---:|---:|---|
+| AAPL | 4 → 4 | 3 → 3 | 5 | partial |
+| MSFT | 0 → 4 | 0 → 3 | 8 | unavailable → partial |
+| NVDA | 4 → 5 | 4 → 5 | 10 | partial |
+| GOOGL | 4 → 4 | 3 → 3 | 9 | partial |
+
+The original live run `20270101T152137671274Z-risk-v1` retained 12 of 17 interpretations and 10 of 14 scenarios. Offline replay `20270101T154856897067Z-verification` reused the raw responses, snapshots, aliases and retrieved evidence. MSFT's inline IDs and NVDA's H20 product name no longer blocked review. All restored references resolved. Only MSFT's summary changed. All 32 facts matched, with no new rejections or quantity warnings. These results establish structural eligibility only.
+
+All four Market v2 raw responses reproduced their findings exactly. Market v3 retained findings only. The saved NVDA “52-week high” statement triggered no warning and its metric sources matched, but its original summary remains unavailable.
+
+Experiment 2 retained resolved Fundamental statements and document citation traces. Rechecking these changed 16 of 18 rejected statements to unchecked, with all 526 facts unchanged and no quantity warnings. Two baseline claims still supplied IDs without retrieval. The original model summaries behind 18 fallbacks were unavailable. The [MSFT growth error](#where-reasoning-failed) illustrates the remaining risk. A valid citation and an unflagged year can accompany an incorrect trend.
+
+## Standalone Risk Agent
+
+We compared the [v1 replay](#offline-replay-of-analytical-verification) with live run `20270101T160218133793Z-risk-v2` under the same simplified verifier. Each prompt ran once per company on the same four frozen contexts, eligible original 10-Ks and financial and market indicators. Both used GPT-6 Luna with medium reasoning, `uc1_system@v1` and the same tool budgets. Each chose its own queries, so retrieved evidence could differ. Timing and token counts come from the original live executions.
+
+| Measure | v1 | v2 |
+|---|---:|---:|
+| Usable interpretations / scenarios | 17 / 14 | 13 / 13 |
+| LOW / MODERATE / HIGH / UNKNOWN | 0 / 17 / 0 / 0 | 0 / 9 / 1 / 3 |
+| Standalone market risks | 4 | 0 |
+| Risks citing metrics and passages | 5 | 5 |
+| Verified quantitative facts | 32 | 10 |
+| Unique passages returned / cited | 22 / 17 | 20 / 15 |
+| Input tokens | 53,587 | 57,516 |
+| Output tokens including reasoning | 9,109 | 9,809 |
+| Reasoning tokens | 5,268 | 6,361 |
+| Total model tokens | 62,696 | 67,325 |
+| Total model execution time | 48.41 s | 52.91 s |
+| Overall analysis time | 70.41 s | 56.27 s |
+
+Both versions made eight searches. Repeated passages rose from two to four. V1 spent 127,602 embedding tokens building indexes. V2 reused all four indexes. Query embeddings used 377 and 351 tokens respectively. Index reuse confounds the time comparison and accounts for the indexing savings. Model time and total model tokens both increased.
+
+**Human decision.** After independent review we accepted [v2](../backend/app/prompts/risk_analysis.v2.md) for the standalone MVP. More explicit materiality reasoning, meaningful use of UNKNOWN and less repetitive market commentary make the findings more useful to the future Reviewer and Decision agents. Every v2 risk included a usable scenario, compared with 14 of 17 in v1. The sample also showed less use of quantitative evidence and some lost coverage.
+
+- **AAPL** distinguished the ability to absorb costs through profitability and cash generation from the difficulty of obtaining components or switching suppliers quickly.
+- **NVDA** distinguished concentrated direct sales from dependence on downstream users. V2 missed the passage linking export controls to H20 inventory consequences. Its UNKNOWN rating reflects limited retrieval coverage.
+- **MSFT** separated infrastructure underuse from operating cost pressure more clearly but omitted the earlier cybersecurity exposure.
+- **GOOGL** explained infrastructure efficiencies more explicitly but left a more direct Search revenue passage uncited and repeated technical references in prose.
+
+Structural checks establish eligibility for review. The human judgment concerns analytical usefulness in these four cases. One run per version per company cannot establish general superiority.
+
 ## Preliminary AAPL retrieval experiment
 
 These checks predate both experiments. We indexed 48 chunks from [Apple’s FY2026 10-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) with live OpenAI embeddings and confirmed Qdrant reuse. For ten questions we manually inspected the first 300 characters of each top-three match. Better passages sometimes ranked second. A competitor excerpt scored 0.6075 without naming competitors. Electric vehicles and Mars returned matches at 0.4123 and 0.3068 without supporting answers. This gives no universal relevance threshold.
