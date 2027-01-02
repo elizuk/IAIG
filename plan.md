@@ -331,8 +331,8 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Prepare the initial LangGraph workflow.
 - [x] Prepare Fundamental, Market, and Risk agent scaffolds.
 - [x] Prepare parallel analysis branches in LangGraph.
-- [ ] Extend the shared workflow state.
-- [ ] Provide one consistent AnalysisContext to all analytical agents.
+- [x] Extend [shared workflow state](docs/architecture.md#shared-analysis-workflow) with typed inputs and findings.
+- [x] Acquire one AnalysisContext with market history and the optional filing per run. Share the context across all three analytical branches.
 - [ ] Define tool access for each agent.
 - [ ] Run LLM-driven Fundamental, Market and Risk agents in parallel through LangGraph.
 - [ ] Merge agent findings and evidence safely.
@@ -479,7 +479,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Keep GPT-6 Luna as the development default. Once analytical behavior stabilizes, compare GPT-6.2 Sol separately for Fundamental, Market, Risk, Reviewer and Decision where practical. Match frozen inputs, prompt revisions and comparable execution settings. Assess factual correctness, evidence alignment, reasoning, unsupported claims, usefulness, latency, tokens and API cost estimated from measured usage and dated rates. Adopt a costlier model only where observed gains justify it.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
 - [ ] Identify remaining limitations and failure patterns in the complete workflow.
-- [ ] Optional. Measure [repeated passages across searches](docs/evaluation.md#standalone-risk-agent), retrieval diversity and evidence coverage. Test whether deduplication or candidate selection improves final analysis within the same context budget.
+- [ ] Optional. Compare `text-embedding-3-small` with a more capable embedding model using identical frozen documents, chunking, queries and retrieval limits in separate compatible indexes. Measure relevance, ranking, evidence coverage, diversity, [repeated passages across searches](docs/evaluation.md#standalone-risk-agent), downstream analytical usefulness, embedding cost, indexing time, storage and query latency. Separately test whether deduplication or candidate selection improves analysis within the same context budget.
 - [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.
 
 ### Phase 10.3 – Reliability and Security

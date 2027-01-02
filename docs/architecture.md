@@ -147,7 +147,7 @@ Results contain untrusted passages and citations in descending cosine similarity
 | [`app/services/market_calculator.py`](../backend/app/services/market_calculator.py) | Price returns, historical volatility and closing-price drawdowns |
 | [`app/models/schemas.py`](../backend/app/models/schemas.py) | Pydantic contracts for HTTP, acquisition, claims and placeholder agent outputs |
 | [`app/database/`](../backend/app/database/) | SQLAlchemy engine, sessions and initial history schema. The snapshot and workflow do not write history. |
-| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | Fundamental, Market and Risk independently interpret an `AnalysisContext`. The LangGraph scaffold still passes only a subject. Reviewer and Decision remain placeholders. |
+| [`app/workflows/`](../backend/app/workflows/), [`app/agents/`](../backend/app/agents/) | The [LangGraph workflow](#shared-analysis-workflow) acquires one context for parallel Fundamental, Market and Risk analysis. Reviewer and Decision remain placeholders. |
 | [`app/prompts/`](../backend/app/prompts/) | Versioned prompt templates and the active revision of each prompt |
 | [`app/services/llm_provider.py`](../backend/app/services/llm_provider.py) | OpenAI structured completions and call traces |
 | [`app/rag/`](../backend/app/rag/) | 10-K processing, embeddings, versioned indexing and filing-scoped dense retrieval |
@@ -209,10 +209,16 @@ Reviewer and Decision should use only `verified` facts. Consider an assessment o
 
 Python copies the first unchecked interpretation without a quantitative warning into the labelled summary. If all usable interpretations carry warnings, the summary is withheld and the finding stays `partial`. Relevant data gaps, rejected statements or incomplete retrieval also make a usable finding `partial`. Missing context or no usable evidence skips the model. Both cases and an analysis without supported risks return `unavailable`. Check both finding and retrieval limitations.
 
+### Shared analysis workflow
+
+The in-process [workflow](../backend/app/workflows/investment_workflow.py) calls `gather_with_document(subject, include_market_history=True)` once per invocation. Lookup failures stop the graph. Otherwise `InvestmentState` holds the original query, one `AnalysisContext` with any data gaps and the matching 10-K or `None`. Each branch builds an `AnalysisRequest` with the same context. Treat both inputs as read-only.
+
+Invoking the graph can make live provider calls. Fundamental uses its default mode without document search, Market uses the snapshot and Risk receives the optional filing. Each branch writes its own typed finding. Reviewer waits for all three and passes its placeholder review to Decision. The CLI modes remain independent.
+
 ## Target architecture
 
 Fundamental, Market and Risk findings are intermediate inputs for Reviewer and Decision. Prioritize accurate facts, traceable evidence and relevant relationships. Keep enough reasoning, uncertainty and limitations to assess each claim. Repetition consumes downstream context and increases cost. End-user readability is secondary here. Decision and the presentation layer will turn reviewed findings into a concise, accessible report.
 
 The Fundamental agent selects and interprets metrics that Python calculates and verifies. Retrieved 10-K passages supply company-specific context. Citation checks establish passage identity but cannot verify the interpretation. Future Reviewer tests will examine [unsupported interpretations and inconsistent conclusions](evaluation.md#where-reasoning-failed).
 
-The LangGraph scaffold runs parallel Fundamental, Market and Risk branches, then Reviewer and Decision. It still passes only a subject. Integrating the CLI analysis into that workflow, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).
+Workflow failure handling, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).

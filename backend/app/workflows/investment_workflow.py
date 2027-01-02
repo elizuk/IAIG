@@ -1,9 +1,4 @@
-"""LangGraph workflow that coordinates the investment agents.
-
-Fundamental, market, and risk analysis share one state object and run in
-parallel. The reviewer waits for all three, then the decision agent runs.
-No financial analysis or external calls happen here.
-"""
+"""Acquire one snapshot for parallel analysis, then review and decide."""
 
 from typing import TypedDict
 
@@ -16,81 +11,84 @@ from app.agents.market_agent import MarketAgent
 from app.agents.reviewer_agent import ReviewerAgent
 from app.agents.risk_agent import RiskAgent
 from app.models.schemas import (
+    AnalysisContext,
     AnalysisRequest,
+    DecisionFinding,
     FundamentalFinding,
     MarketFinding,
     ReviewFinding,
     RiskFinding,
 )
+from app.services.company_snapshot import get_company_snapshot_service
+from app.tools.sec_edgar import FilingDocument
 
 
 class InvestmentState(TypedDict, total=False):
-    """Shared workflow state. Each agent writes its own key."""
+    """Agents read the shared context and document and write only their own findings."""
 
     subject: str
-    fundamental: dict
-    market: dict
-    risk: dict
-    review: dict
-    decision: dict
+    context: AnalysisContext
+    document: FilingDocument | None
+    fundamental: FundamentalFinding
+    market: MarketFinding
+    risk: RiskFinding
+    review: ReviewFinding
+    decision: DecisionFinding
+
+
+def acquire(state: InvestmentState) -> InvestmentState:
+    context, document = get_company_snapshot_service().gather_with_document(
+        state["subject"], include_market_history=True
+    )
+    return {"context": context, "document": document}
 
 
 def _request(state: InvestmentState) -> AnalysisRequest:
-    return AnalysisRequest(subject=state["subject"])
+    return AnalysisRequest(subject=state["subject"], context=state["context"])
 
 
-def run_fundamental(state: InvestmentState) -> dict:
-    finding = FundamentalAgent().run(_request(state))
-    return {"fundamental": finding.model_dump()}
+def run_fundamental(state: InvestmentState) -> InvestmentState:
+    return {"fundamental": FundamentalAgent().run(_request(state))}
 
 
-def run_market(state: InvestmentState) -> dict:
-    finding = MarketAgent().run(_request(state))
-    return {"market": finding.model_dump()}
+def run_market(state: InvestmentState) -> InvestmentState:
+    return {"market": MarketAgent().run(_request(state))}
 
 
-def run_risk(state: InvestmentState) -> dict:
-    finding = RiskAgent().run(_request(state))
-    return {"risk": finding.model_dump()}
+def run_risk(state: InvestmentState) -> InvestmentState:
+    return {"risk": RiskAgent().run(_request(state), document=state["document"])}
 
 
-def run_reviewer(state: InvestmentState) -> dict:
-    findings = [
-        FundamentalFinding.model_validate(state["fundamental"]),
-        MarketFinding.model_validate(state["market"]),
-        RiskFinding.model_validate(state["risk"]),
-    ]
-    finding = ReviewerAgent().run(_request(state), findings)
-    return {"review": finding.model_dump()}
+def run_reviewer(state: InvestmentState) -> InvestmentState:
+    findings = [state["fundamental"], state["market"], state["risk"]]
+    return {"review": ReviewerAgent().run(_request(state), findings)}
 
 
-def run_decision(state: InvestmentState) -> dict:
-    review = ReviewFinding.model_validate(state["review"])
-    finding = DecisionAgent().run(_request(state), review)
-    return {"decision": finding.model_dump()}
+def run_decision(state: InvestmentState) -> InvestmentState:
+    return {"decision": DecisionAgent().run(_request(state), state["review"])}
 
 
 def build_investment_workflow() -> CompiledStateGraph:
-    """Connect the five agents. The first three branches run concurrently."""
+    """Join all three analytical branches before invoking the reviewer once."""
     graph = StateGraph(InvestmentState)
+    graph.add_node("acquire", acquire)
     graph.add_node("fundamental", run_fundamental)
     graph.add_node("market", run_market)
     graph.add_node("risk", run_risk)
     graph.add_node("reviewer", run_reviewer)
     graph.add_node("decision", run_decision)
 
-    graph.add_edge(START, "fundamental")
-    graph.add_edge(START, "market")
-    graph.add_edge(START, "risk")
-    graph.add_edge("fundamental", "reviewer")
-    graph.add_edge("market", "reviewer")
-    graph.add_edge("risk", "reviewer")
+    graph.add_edge(START, "acquire")
+    branches = ["fundamental", "market", "risk"]
+    for branch in branches:
+        graph.add_edge("acquire", branch)
+    graph.add_edge(branches, "reviewer")
     graph.add_edge("reviewer", "decision")
     graph.add_edge("decision", END)
     return graph.compile()
 
 
 def run_investment_workflow(subject: str) -> InvestmentState:
-    """Execute the placeholder workflow for one subject."""
+    """Run acquisition and analysis with the configured providers."""
     workflow = build_investment_workflow()
     return workflow.invoke({"subject": subject})
