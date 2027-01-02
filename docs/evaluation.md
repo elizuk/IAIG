@@ -158,6 +158,21 @@ Some answers confused revenue growth with acceleration. The FY2024 rates below c
 
 A valid passage ID cannot show whether a claim preserves the source's meaning. Future Reviewer tests should check trend direction, causality and scope against these examples. Whether a Reviewer catches such errors remains open.
 
+## Integrated analytical workflow
+
+On 2027-01-02, run `20270102T094048Z-integrated` at `b944555` used the [compiled graph](architecture.md#shared-analysis-workflow) once per company in the order below. AAPL counted as the smoke test. GPT-6 Luna ran Fundamental v9 without retrieval, Market v3 and Risk v2 with two searches each. All four filings required ingestion. The market session was 2026-12-31 throughout.
+
+| Company | Annual period end | Acquisition / parallel stage / total (s) | Three-way overlap (s) | Model calls | LLM tokens | Complete findings |
+|---|---|---|---:|---:|---:|---|
+| AAPL | 2026-09-26 | 2.73 / 15.91 / 18.65 | 7.80 | 5 | 26,832 | Market |
+| MSFT | 2026-06-30 | 4.08 / 17.70 / 21.78 | 6.74 | 5 | 26,814 | Market |
+| NVDA | 2026-01-25 | 2.57 / 19.54 / 22.12 | 4.56 | 6 | 31,030 | None |
+| GOOGL | 2025-12-31 | 2.42 / 12.91 / 15.34 | 6.12 | 6 | 31,441 | None |
+
+All workflows completed. Each acquired one unchanged snapshot, stayed within tool budgets and delivered three intact findings to Reviewer once after all branches finished. Decision remained undecided. Ten findings were partial. No provider errors, acquisition retries or rate limits were observed. Separate branch traces recorded 116,117 LLM tokens and 127,906 embedding tokens over 18 embedding requests. Risk finished last in every run and used 58% of LLM tokens. There was no sequential control. The earlier standalone Risk v2 run reused indexes.
+
+**Review pending.** All 156 verified fact entries matched the snapshots, with 106 distinct metric keys. Of 62 model statements including nested risks, 60 remained unchecked. AAPL Risk 2 and GOOGL Risk 3 each cited an unknown passage ID in a scenario and remained unverified. MSFT Fundamental claimed acceleration into FY2025 without an FY2024 growth rate. NVDA Market withheld its summary and Risk left customer concentration unresolved. GOOGL's annual figures lagged the close by a year. Missing debt inputs affected all four. See the run's local `report.md`, `summary.csv` and ticker JSON files under `evaluation/results/` for evidence and measurements. One attempt per company cannot establish repeatability.
+
 ## Standalone Market Agent
 
 **Live comparison.** On 2027-01-01, `gpt-6-luna` ran once per company (AAPL, MSFT, NVDA and GOOGL) per revision. The `market_analysis@v2` CLI run (`20270101T104410102615Z`) supplied the frozen `AnalysisContext` for each corresponding `market_analysis@v3` call (`20270101T110237841946Z-market-v3`). Only the Market prompt changed in the model inputs. Latency below measures model calls because only the CLI acquired data.

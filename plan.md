@@ -336,7 +336,8 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Define per-agent tool access for the integrated baseline.
 - [x] Verify parallel Fundamental, Market and Risk execution through LangGraph [offline with fixed model responses](backend/tests/test_workflow_integration.py).
 - [x] Join separate typed findings for Reviewer once, preserving claims, evidence and limitations offline. Cross-agent validation belongs to Phase 7.1.
-- [ ] Evaluate the integrated analytical branches with live providers.
+- [x] Run the [live integrated baseline](docs/evaluation.md#integrated-analytical-workflow) once each for AAPL, MSFT, NVDA and GOOGL and record findings and measurements.
+- [ ] Complete human review and decide whether to accept the integrated analytical baseline.
 - [ ] Handle failures and partial results from individual agents.
 - [ ] Enforce workflow execution limits.
 - [ ] Record per-agent execution metadata.

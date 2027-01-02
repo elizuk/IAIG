@@ -223,7 +223,7 @@ LangGraph runs three branches in parallel. Each agent builds its own model input
 
 Only Risk receives the filing. Keeping Fundamental RAG off avoids duplicate searches and preserves the [single-writer assumption](#10-k-indexing) within a run while we assess whether a second reader adds useful evidence.
 
-Each branch writes only its typed finding. LangGraph joins all three before calling Reviewer once, then passes the review to Decision. Both remain placeholders. [Offline tests](../backend/tests/test_workflow_integration.py) synchronize the first model requests and check unchanged inputs, tool access and preservation of each finding and its citations with and without a filing. Live concurrency remains untested. Unhandled branch errors stop the workflow and cross-agent evidence checks are pending. Standalone CLI modes are independent.
+Each branch writes only its typed finding. LangGraph joins all three before calling Reviewer once, then passes the review to Decision. Both remain placeholders. [Offline tests](../backend/tests/test_workflow_integration.py) synchronize the first model requests and check unchanged inputs, tool access and preservation of each finding and its citations with and without a filing. The [live evaluation](evaluation.md#integrated-analytical-workflow) observed three-way overlap in four runs. Unhandled branch errors stop the workflow and cross-agent evidence checks are pending. Standalone CLI modes are independent.
 
 ## Target architecture
 
