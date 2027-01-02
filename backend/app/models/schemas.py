@@ -250,6 +250,41 @@ class AnnualPE(FinancialIndicator):
     split_check: SplitCheck | None = None
 
 
+MarketMetric = Literal[
+    "price_return_1m",
+    "price_return_3m",
+    "price_return_1y",
+    "annualized_volatility_1y",
+    "max_drawdown_1y",
+    "drawdown_from_52w_high",
+]
+
+
+class MarketIndicator(BaseModel):
+    metric: MarketMetric
+    value: Decimal | None = Field(allow_inf_nan=False)
+    unit: Literal["%"] = "%"
+    period_start: date | None
+    period_end: date | None
+    observations: int
+    formula: str
+    evidence: Evidence
+    status: Literal["available", "unavailable"]
+    reason: str | None = None
+
+    @property
+    def supports_fact(self) -> bool:
+        return (
+            self.status == "available"
+            and self.value is not None
+            and self.reason is None
+            and self.period_start is not None
+            and self.period_end is not None
+            and self.period_start < self.period_end
+            and self.observations >= 2
+        )
+
+
 class DataIssue(BaseModel):
     component: Literal["instrument", "market", "financials"]
     code: str
@@ -266,6 +301,7 @@ class DataIssue(BaseModel):
             "ambiguous_filing",
             "conflicting_facts",
             "conflicting_periods",
+            "conflicting_market_history",
             "invalid_response",
         }:
             return "conflicting"
@@ -291,13 +327,15 @@ class CompanySnapshot(BaseModel):
 
 
 FinancialResult = AnnualPE | FinancialIndicator | FinancialFact | BalanceSheetFact | ClosingPrice
+MetricResult = FinancialResult | MarketIndicator
 
 
 class AnalysisContext(CompanySnapshot):
-    """The latest snapshot plus earlier annual facts and all annual performance results."""
+    """The snapshot with annual comparisons and optional market indicators."""
 
     historical_facts: dict[date, list[FinancialFact]] = Field(default_factory=dict)
     performance: list[FinancialIndicator] = Field(default_factory=list)
+    market_indicators: list[MarketIndicator] = Field(default_factory=list)
 
     def indicators(self) -> list[FinancialIndicator]:
         results = [*self.performance, *self.financial_health, *self.cash_flow]
@@ -332,7 +370,7 @@ class ClaimStatement(BaseModel, extra="forbid"):
 
 class Claim(ClaimStatement):
     metric_refs: list[str] = Field(default_factory=list)
-    result: FinancialResult | None = Field(default=None, exclude_if=lambda value: value is None)
+    result: MetricResult | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_ids: list[str] = Field(default_factory=list)
     verification: Literal["unchecked", "verified", "unverified"] = "unchecked"
 
@@ -343,7 +381,14 @@ class Claim(ClaimStatement):
         if self.verification == "verified" and (
             self.kind != "fact" or self.result is None or len(self.metric_refs) != 1
         ):
-            raise ValueError("Verified facts require one resolved financial result.")
+            raise ValueError("Verified facts require one resolved metric result.")
+        if self.verification == "verified" and isinstance(self.result, MarketIndicator):
+            if not self.result.supports_fact or self.evidence_ids != [
+                self.result.evidence.evidence_id
+            ]:
+                raise ValueError(
+                    "Verified market facts require a dated result and its series evidence."
+                )
         if self.kind == "fact" and not self.evidence_ids:
             raise ValueError("A fact requires at least one evidence id.")
         if any(not re.fullmatch(_EVIDENCE_ID, item) for item in self.evidence_ids):
@@ -361,12 +406,14 @@ class AgentFinding(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
 
 
-class FundamentalAnalysis(BaseModel, extra="forbid"):
-    """Structured model output for one fundamental assessment."""
-
+class MetricAnalysis(BaseModel, extra="forbid"):
     summary: str = Field(min_length=1)
     selected_metrics: list[str]
     claims: list[ClaimStatement]
+
+
+class FundamentalAnalysis(MetricAnalysis):
+    """Structured model output for one fundamental assessment."""
 
 
 class RetrievalReport(BaseModel):
@@ -389,12 +436,55 @@ class MarketFinding(AgentFinding):
     """Output from the market context branch."""
 
     agent: str = "market"
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+
+
+MAX_RISKS = 5
+
+
+class RiskStatement(BaseModel, extra="forbid"):
+    """One exposure and the model's unchecked assessment of downside materiality."""
+
+    category: Literal["financial", "business", "market", "external"]
+    assessment: Literal["LOW", "MODERATE", "HIGH", "UNKNOWN"]
+    interpretation: ClaimStatement
+    scenario: ClaimStatement | None = None
+
+    @model_validator(mode="after")
+    def validate_kinds(self) -> "RiskStatement":
+        if self.interpretation.kind != "interpretation":
+            raise ValueError("A risk requires an interpretation.")
+        if self.scenario is not None and self.scenario.kind != "scenario":
+            raise ValueError("A downside scenario must have kind scenario.")
+        return self
+
+
+class RiskAnalysis(BaseModel, extra="forbid"):
+    """Raw exposures in descending order of materiality, or none for abstention."""
+
+    risks: list[RiskStatement] = Field(max_length=MAX_RISKS)
+
+    def statements(self) -> list[ClaimStatement]:
+        return [
+            statement
+            for risk in self.risks
+            for statement in (risk.interpretation, risk.scenario)
+            if statement is not None
+        ]
+
+
+class RiskItem(RiskStatement):
+    interpretation: Claim
+    scenario: Claim | None = None
 
 
 class RiskFinding(AgentFinding):
     """Output from the investment risk branch."""
 
     agent: str = "risk"
+    risks: list[RiskItem] = Field(default_factory=list, max_length=MAX_RISKS)
+    limitations: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    retrieval: RetrievalReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReviewFinding(AgentFinding):

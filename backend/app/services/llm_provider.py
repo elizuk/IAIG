@@ -112,6 +112,14 @@ class LLMProvider(Protocol):
         """Validate a final response against schema when supplied."""
 
 
+class LLMNotConfigured(RuntimeError):
+    """No provider selected."""
+
+
+class LLMNotSupported(NotImplementedError):
+    """The selected provider has no adapter."""
+
+
 class UnconfiguredLLMProvider:
     """Stand-in used when ``LLM_PROVIDER`` is empty."""
 
@@ -122,7 +130,7 @@ class UnconfiguredLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMResult:
-        raise RuntimeError(
+        raise LLMNotConfigured(
             "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
         )
 
@@ -134,7 +142,7 @@ class UnconfiguredLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> T:
-        raise RuntimeError(
+        raise LLMNotConfigured(
             "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
         )
 
@@ -148,7 +156,7 @@ class UnconfiguredLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
-        raise RuntimeError(
+        raise LLMNotConfigured(
             "No LLM provider is configured. Set LLM_PROVIDER before requesting a completion."
         )
 
@@ -166,7 +174,7 @@ class PendingLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMResult:
-        raise NotImplementedError(
+        raise LLMNotSupported(
             f"LLM provider '{self.provider_name}' has no adapter yet. "
             "Add one for an external API or a local runtime such as Ollama."
         )
@@ -179,7 +187,7 @@ class PendingLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> T:
-        raise NotImplementedError(
+        raise LLMNotSupported(
             f"LLM provider '{self.provider_name}' has no adapter yet. "
             "Add one for an external API or a local runtime such as Ollama."
         )
@@ -194,7 +202,7 @@ class PendingLLMProvider:
         model: str | None = None,
         prompt_revision: str | None = None,
     ) -> LLMTurn:
-        raise NotImplementedError(
+        raise LLMNotSupported(
             f"LLM provider '{self.provider_name}' has no adapter yet. "
             "Add one for an external API or a local runtime such as Ollama."
         )

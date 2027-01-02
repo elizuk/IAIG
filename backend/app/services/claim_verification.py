@@ -1,4 +1,4 @@
-"""Resolve financial selections from a snapshot. Model prose never verifies itself."""
+"""Resolve metric selections from a snapshot. Model prose never verifies itself."""
 
 import re
 from decimal import Decimal
@@ -9,25 +9,32 @@ from app.models.schemas import (
     AnnualPE,
     BalanceSheetFact,
     Claim,
+    ClaimStatement,
     ClosingPrice,
     Evidence,
-    FinancialFact,
     FinancialIndicator,
-    FinancialResult,
-    FundamentalAnalysis,
+    MarketIndicator,
+    MetricAnalysis,
+    MetricResult,
+    RiskAnalysis,
+    RiskItem,
 )
 
 
-def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
+def metric_lookup(
+    context: AnalysisContext, *, include_market: bool = False
+) -> dict[str, MetricResult]:
     """Index original objects by run, metric and date. Exclude ambiguous entries."""
     scope = f"{context.company.cik}:{context.listing.ticker}:{context.gathered_at.isoformat()}"
     run = sha256(scope.encode()).hexdigest()[:10]
-    results: dict[str, FinancialResult] = {}
+    results: dict[str, MetricResult] = {}
     conflicts = set()
 
-    def key_for(item: FinancialResult) -> str:
+    def key_for(item: MetricResult) -> str:
         if isinstance(item, ClosingPrice):
             key = f"close:{item.session_date}"
+        elif isinstance(item, MarketIndicator):
+            key = f"{item.metric}:{item.period_start or 'undated'}:{item.period_end or 'undated'}"
         else:
             end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
             key = f"{item.metric}:{end or 'undated'}"
@@ -37,7 +44,7 @@ def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
                 key += f":vs:{item.comparison_period_end}"
         return f"{run}:{key}"
 
-    def add(item: FinancialResult) -> None:
+    def add(item: MetricResult) -> None:
         ref = key_for(item)
         if ref in results and results[ref] != item:
             conflicts.add(ref)
@@ -55,6 +62,9 @@ def metric_lookup(context: AnalysisContext) -> dict[str, FinancialResult]:
         add(indicator)
         for fact in indicator.inputs:
             add(fact)
+    if include_market:
+        for market in context.market_indicators:
+            add(market)
     if conflicts:
         for item in context.indicators():
             if any(key_for(fact) in conflicts for fact in item.inputs):
@@ -76,7 +86,9 @@ def format_value(value: Decimal, unit: str) -> str:
     return text + suffix
 
 
-def _sources(item: FinancialResult) -> list[str]:
+def metric_sources(item: MetricResult) -> list[str]:
+    if isinstance(item, MarketIndicator):
+        return [item.evidence.evidence_id] if item.supports_fact and item.evidence else []
     if not isinstance(item, FinancialIndicator):
         return [item.evidence.evidence_id] if item.evidence else []
     if item.status != "available" or item.value is None or not item.period_end:
@@ -107,7 +119,7 @@ def _sources(item: FinancialResult) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def _statement(item: FinancialResult) -> str:
+def _statement(item: MetricResult) -> str:
     if isinstance(item, ClosingPrice):
         return f"Close on {item.session_date} was {format_value(item.close, item.currency)}."
     label = item.metric.replace("_", " ").capitalize()
@@ -115,85 +127,133 @@ def _statement(item: FinancialResult) -> str:
         label = f"Annual P/E on {item.price.session_date}"
     end = item.report_date if isinstance(item, BalanceSheetFact) else item.period_end
     period = str(end)
+    if isinstance(item, MarketIndicator):
+        period = f"{item.period_start} to {end}"
     if isinstance(item, FinancialIndicator) and item.comparison_period_end:
         period += f" vs {item.comparison_period_end}"
     return f"{label} ({period}) was {format_value(item.value, item.unit)}."
 
 
-def has_figures(text: str, years: set[int] | None = None) -> bool:
-    """Permit only explicit fiscal labels tied to the referenced periods."""
-    for year in years or ():
-        text = re.sub(rf"\bFY\s*{year}\b", "", text, flags=re.I)
-    return any(char.isnumeric() for char in text)
+_QUANTITY = re.compile(
+    r"(?:\$|\bUSD\b)\s*[+-]?\d|\b\d[\d,]*(?:\.\d+)?\s*(?:%|(?:percent|USD|x|basis points?|bps)\b)",
+    re.I,
+)
 
 
-def verify_claims(
-    metrics: dict[str, FinancialResult],
-    analysis: FundamentalAnalysis,
-    documents: list[Evidence] | None = None,
-    document_year: int | None = None,
-) -> tuple[list[Claim], list[str]]:
-    document_ids = {source.evidence_id for source in documents or []}
-    selected = dict.fromkeys(analysis.selected_metrics)
-    for claim in analysis.claims:
-        selected.update(dict.fromkeys(claim.metric_refs))
+def has_quantity(text: str) -> bool:
+    """Flag common financial expressions for review without interpreting their values."""
+    return bool(_QUANTITY.search(text))
 
+
+def _metric_facts(
+    metrics: dict[str, MetricResult], references: list[str]
+) -> tuple[dict[str, Claim], list[str]]:
     facts: dict[str, Claim] = {}
     missing: dict[str, set[str]] = {}
-    for ref in selected:
+    for ref in dict.fromkeys(references):
         item = metrics.get(ref)
-        if isinstance(item, FinancialIndicator) and item.status == "unavailable":
-            missing.setdefault(item.reason, set()).add(item.metric)
+        if isinstance(item, (FinancialIndicator, MarketIndicator)) and item.status == "unavailable":
+            missing.setdefault(item.reason or "No reason supplied.", set()).add(item.metric)
             continue
-        ids = _sources(item) if item else []
+        ids = metric_sources(item) if item else []
         facts[ref] = Claim(
             kind="fact",
             metric_refs=[ref],
             evidence_ids=ids,
             result=item,
-            statement=_statement(item) if ids else "Unsupported financial reference.",
+            statement=_statement(item) if ids else "Unsupported metric reference.",
             verification="verified" if ids else "unverified",
         )
 
-    claims = list(facts.values())
-    for claim in analysis.claims:
-        refs = [facts[key] for key in dict.fromkeys(claim.metric_refs) if key in facts]
-        unavailable = any(key not in facts for key in claim.metric_refs)
-        # Replace prose about missing data with the actual reasons. Keep suspicious
-        # figures, mixed references and citations visible for rejection below.
-        if unavailable and not refs and not claim.evidence_ids and not has_figures(claim.statement):
-            continue
-        ids = list(claim.evidence_ids)
-        years = set()
-        if document_year and document_ids.intersection(claim.evidence_ids):
-            years.add(document_year)
-        for fact in refs:
-            ids.extend(fact.evidence_ids)
-            item = fact.result
-            inputs = item.inputs if isinstance(item, FinancialIndicator) else [item]
-            years.update(
-                i.fiscal_year
-                for i in inputs
-                if isinstance(i, (FinancialFact, BalanceSheetFact)) and i.fiscal_year
-            )
-        supported = (
-            bool(ids)
-            and not unavailable
-            and all(f.verification == "verified" for f in refs)
-            and document_ids.issuperset(claim.evidence_ids)
-            and (claim.kind != "fact" or bool(claim.evidence_ids))
-            and not has_figures(claim.statement, years)
-        )
-        claims.append(
-            Claim(
-                statement=claim.statement,
-                kind=claim.kind,
-                metric_refs=claim.metric_refs,
-                evidence_ids=list(dict.fromkeys(ids)),
-                verification="unchecked" if supported else "unverified",
-            )
-        )
     limitations = [
         f"Unavailable ({', '.join(sorted(names))}). {reason}" for reason, names in missing.items()
     ]
+    return facts, limitations
+
+
+def _verify_statement(
+    claim: ClaimStatement,
+    facts: dict[str, Claim],
+    document_ids: set[str],
+) -> Claim | None:
+    refs = [facts[key] for key in dict.fromkeys(claim.metric_refs) if key in facts]
+    unavailable = any(key not in facts for key in claim.metric_refs)
+    # Replace prose about missing data with the actual reasons. Keep suspicious
+    # figures, mixed references and citations visible for rejection below.
+    if unavailable and not refs and not claim.evidence_ids and not has_quantity(claim.statement):
+        return None
+    ids = list(claim.evidence_ids)
+    for fact in refs:
+        ids.extend(fact.evidence_ids)
+    supported = (
+        bool(ids)
+        and not unavailable
+        and all(f.verification == "verified" for f in refs)
+        and document_ids.issuperset(claim.evidence_ids)
+        and (claim.kind != "fact" or bool(claim.evidence_ids))
+    )
+    return Claim(
+        statement=claim.statement,
+        kind=claim.kind,
+        metric_refs=claim.metric_refs,
+        evidence_ids=list(dict.fromkeys(ids)),
+        verification="unchecked" if supported else "unverified",
+    )
+
+
+def verify_claims(
+    metrics: dict[str, MetricResult],
+    analysis: MetricAnalysis,
+    documents: list[Evidence] | None = None,
+) -> tuple[list[Claim], list[str]]:
+    document_ids = {source.evidence_id for source in documents or []}
+    references = analysis.selected_metrics + [ref for c in analysis.claims for ref in c.metric_refs]
+    facts, limitations = _metric_facts(metrics, references)
+    claims = list(facts.values())
+    for statement in analysis.claims:
+        if claim := _verify_statement(statement, facts, document_ids):
+            claims.append(claim)
+            if claim.verification == "unchecked" and has_quantity(claim.statement):
+                limitations.append(f"Review quantity in claim {len(claims)}.")
     return claims, limitations
+
+
+def verify_risks(
+    metrics: dict[str, MetricResult],
+    analysis: RiskAnalysis,
+    documents: list[Evidence] | None = None,
+) -> tuple[list[Claim], list[RiskItem], list[str]]:
+    """Check resolved risks against offered metrics and this run's retrieved passages."""
+    document_ids = {source.evidence_id for source in documents or []}
+    references = [ref for c in analysis.statements() for ref in c.metric_refs]
+    facts, limitations = _metric_facts(metrics, references)
+    risks = []
+    for risk in analysis.risks:
+        interpretation = _verify_statement(risk.interpretation, facts, document_ids)
+        if interpretation is None:
+            continue
+        index = len(risks) + 1
+        scenario = None
+        if risk.category in {"business", "external"} and not document_ids.intersection(
+            risk.interpretation.evidence_ids
+        ):
+            interpretation.verification = "unverified"
+            limitations.append(f"Risk {index} requires a retrieved filing citation.")
+        elif interpretation.verification == "unverified":
+            limitations.append(f"Risk {index} has an unsupported interpretation.")
+        elif risk.scenario is not None:
+            scenario = _verify_statement(risk.scenario, facts, document_ids)
+            if scenario and scenario.verification == "unverified":
+                limitations.append(f"Risk {index} has an unsupported scenario.")
+        for claim in (interpretation, scenario):
+            if claim and claim.verification == "unchecked" and has_quantity(claim.statement):
+                limitations.append(f"Review quantity in risk {index} {claim.kind}.")
+        risks.append(
+            RiskItem(
+                category=risk.category,
+                assessment=risk.assessment,
+                interpretation=interpretation,
+                scenario=scenario,
+            )
+        )
+    return list(facts.values()), risks, limitations

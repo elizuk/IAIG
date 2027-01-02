@@ -3,7 +3,7 @@
 import logging
 import re
 from calendar import monthrange
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 
 from app.models.schemas import (
@@ -27,6 +27,7 @@ from app.services.financial_facts import (
     normalize_historical_facts,
     normalize_balance_sheet_facts,
 )
+from app.services.market_calculator import calculate_market_indicators
 from app.tools.market_data import MarketDataClient, MarketDataUnavailable
 from app.tools.sec_edgar import (
     FilingDocument,
@@ -121,7 +122,7 @@ class CompanySnapshotService:
         self._sec = sec
         self._market = market
 
-    def gather(self, query: str) -> AnalysisContext:
+    def gather(self, query: str, *, include_market_history: bool = False) -> AnalysisContext:
         """Resolve one listing and return its available data with any issues.
 
         Invalid input, an unknown listing, or ambiguity raises
@@ -129,9 +130,11 @@ class CompanySnapshotService:
         Instrument verification gates both provider calls. After verification,
         a failure in one provider leaves the other provider's data usable.
         """
-        return self.gather_with_document(query)[0]
+        return self.gather_with_document(query, include_market_history=include_market_history)[0]
 
-    def gather_with_document(self, query: str) -> tuple[AnalysisContext, FilingDocument | None]:
+    def gather_with_document(
+        self, query: str, *, include_market_history: bool = False
+    ) -> tuple[AnalysisContext, FilingDocument | None]:
         """Return the snapshot and the same eligible 10-K used for cover verification."""
         logger.info("Snapshot started")
         try:
@@ -142,12 +145,53 @@ class CompanySnapshotService:
         except SecCatalogUnavailable:
             logger.warning("Snapshot lookup failed code=catalog_unavailable")
             raise
+        if include_market_history:
+            self._add_market_history(snapshot)
         logger.info(
             "Snapshot finished cik=%s issues=%s",
             snapshot.company.cik,
             len(snapshot.issues),
         )
         return snapshot, document
+
+    def _add_market_history(self, snapshot: AnalysisContext) -> None:
+        instrument, price = snapshot.instrument, snapshot.closing_price
+        if instrument is None or price is None:
+            return
+        end = price.session_date
+        try:
+            series = self._market.get_series(instrument.ticker, end - timedelta(days=399), end)
+        except MarketDataUnavailable as exc:
+            snapshot.issues.append(
+                DataIssue(
+                    component="market", code=exc.code, message=f"Daily history unavailable. {exc}"
+                )
+            )
+            return
+
+        code = "conflicting_market_history"
+        if not series or not series.points:
+            code = "no_market_history"
+            message = "Massive returned no historical closing prices."
+        elif not (series.ticker == instrument.ticker == price.ticker):
+            message = "Historical ticker differs from the verified listing or observed close."
+        elif series.currency != price.currency or series.adjusted is not True:
+            message = "Historical currency or split adjustment is incompatible with the snapshot."
+        elif series.points[-1].session_date != end:
+            message = (
+                f"Last historical session {series.points[-1].session_date} differs from {end}."
+            )
+        elif series.points[-1].close != price.close:
+            message = (
+                f"Adjusted close {series.points[-1].close} differs from observed close "
+                f"{price.close} on {end}. Adjustment bases may differ."
+            )
+        else:
+            snapshot.market_indicators = calculate_market_indicators(series)
+            return
+        snapshot.issues.append(
+            DataIssue(component="market", code=code, message=message, period_end=end)
+        )
 
     def _gather(self, query: str) -> tuple[AnalysisContext, FilingDocument | None]:
         query = query.strip()
