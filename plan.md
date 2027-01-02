@@ -333,13 +333,14 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Prepare parallel analysis branches in LangGraph.
 - [x] Extend [shared workflow state](docs/architecture.md#shared-analysis-workflow) with typed inputs and findings.
 - [x] Acquire one AnalysisContext with market history and the optional filing per run. Share the context across all three analytical branches.
-- [ ] Define tool access for each agent.
-- [ ] Run LLM-driven Fundamental, Market and Risk agents in parallel through LangGraph.
-- [ ] Merge agent findings and evidence safely.
+- [x] Define per-agent tool access for the integrated baseline.
+- [x] Verify parallel Fundamental, Market and Risk execution through LangGraph [offline with fixed model responses](backend/tests/test_workflow_integration.py).
+- [x] Join separate typed findings for Reviewer once, preserving claims, evidence and limitations offline. Cross-agent validation belongs to Phase 7.1.
+- [ ] Evaluate the integrated analytical branches with live providers.
 - [ ] Handle failures and partial results from individual agents.
 - [ ] Enforce workflow execution limits.
 - [ ] Record per-agent execution metadata.
-- [ ] Test parallel execution and partial failures.
+- [ ] Test partial failures during parallel execution.
 
 **Definition of Done:** Three specialized agents analyze the same company using a consistent data snapshot, their assigned tools, and verifiable evidence.
 
@@ -478,6 +479,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Compare monetary costs with dated prices.
 - [ ] Keep GPT-6 Luna as the development default. Once analytical behavior stabilizes, compare GPT-6.2 Sol separately for Fundamental, Market, Risk, Reviewer and Decision where practical. Match frozen inputs, prompt revisions and comparable execution settings. Assess factual correctness, evidence alignment, reasoning, unsupported claims, usefulness, latency, tokens and API cost estimated from measured usage and dated rates. Adopt a costlier model only where observed gains justify it.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
+- [ ] Optional. Assess simultaneous ingestion of the same filing before enabling both RAG branches. On frozen inputs compare A (Fundamental without RAG) and B (Fundamental with RAG). In both runs Market uses no retrieval and Risk uses RAG. Measure incremental information, redundancy, evidence coverage, usefulness to Reviewer and Decision, token usage and latency.
 - [ ] Identify remaining limitations and failure patterns in the complete workflow.
 - [ ] Optional. Compare `text-embedding-3-small` with a more capable embedding model using identical frozen documents, chunking, queries and retrieval limits in separate compatible indexes. Measure relevance, ranking, evidence coverage, diversity, [repeated passages across searches](docs/evaluation.md#standalone-risk-agent), downstream analytical usefulness, embedding cost, indexing time, storage and query latency. Separately test whether deduplication or candidate selection improves analysis within the same context budget.
 - [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.

@@ -213,7 +213,17 @@ Python copies the first unchecked interpretation without a quantitative warning 
 
 The in-process [workflow](../backend/app/workflows/investment_workflow.py) calls `gather_with_document(subject, include_market_history=True)` once per invocation. Lookup failures stop the graph. Otherwise `InvestmentState` holds the original query, one `AnalysisContext` with any data gaps and the matching 10-K or `None`. Each branch builds an `AnalysisRequest` with the same context. Treat both inputs as read-only.
 
-Invoking the graph can make live provider calls. Fundamental uses its default mode without document search, Market uses the snapshot and Risk receives the optional filing. Each branch writes its own typed finding. Reviewer waits for all three and passes its placeholder review to Decision. The CLI modes remain independent.
+LangGraph runs three branches in parallel. Each agent builds its own model input and retains its standalone validation and call limits. Invoking the graph can contact live providers.
+
+| Branch | Snapshot inputs | Model tools |
+| --- | --- | --- |
+| [Fundamental](#fundamental-prototype) | Financial facts, indicators, dated close and annual P/E | `get_financial_indicator` only |
+| [Market](#standalone-market-agent) | Dated close, returns, volatility, drawdowns, annual P/E and operating trends | None |
+| [Risk v2](#standalone-risk-agent) | Operating, cash flow, liquidity, leverage, valuation and market risk indicators | `search_company_documents` only for the eligible 10-K |
+
+Only Risk receives the filing. Keeping Fundamental RAG off avoids duplicate searches and preserves the [single-writer assumption](#10-k-indexing) within a run while we assess whether a second reader adds useful evidence.
+
+Each branch writes only its typed finding. LangGraph joins all three before calling Reviewer once, then passes the review to Decision. Both remain placeholders. [Offline tests](../backend/tests/test_workflow_integration.py) synchronize the first model requests and check unchanged inputs, tool access and preservation of each finding and its citations with and without a filing. Live concurrency remains untested. Unhandled branch errors stop the workflow and cross-agent evidence checks are pending. Standalone CLI modes are independent.
 
 ## Target architecture
 
