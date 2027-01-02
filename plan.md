@@ -324,7 +324,7 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Implement [standalone Risk analysis](docs/architecture.md#standalone-risk-agent) with ordered exposures, individual assessments and conditional scenarios.
 - [x] Check evidence for each statement and separate missing information from identified risks.
 - [x] Test `--risk`, retrieval budgets, verification and abstention offline.
-- [ ] Evaluate the prepared [Risk v2 prompt](backend/app/prompts/risk_analysis.v2.md) live against the [v1 replay](docs/evaluation.md#offline-replay-of-analytical-verification). Review materiality, distinct downside insights, retrieval relevance and direct support for interpretations and scenarios.
+- [x] Complete the [controlled live evaluation and independent review](docs/evaluation.md#standalone-risk-agent). Accept Risk v2 as the standalone MVP baseline and close Phase 6.3.
 
 ### Phase 6.4 – Workflow Integration
 
@@ -351,7 +351,7 @@ Enable agent collaboration and produce the final investment report.
 
 ### Phase 7.1 – Deterministic Evidence Validation
 
-Extend the Fundamental prototype checks to the shared workflow and final report.
+Extend the [shared evidence checks](docs/architecture.md#data-contracts) to the workflow and final report.
 
 - [ ] Validate evidence identifiers.
 - [ ] Validate referenced company identities.
@@ -371,7 +371,8 @@ Extend the Fundamental prototype checks to the shared workflow and final report.
 - [ ] Identify unsupported interpretations.
 - [ ] Identify material gaps in the analysis.
 - [ ] Produce a structured review result.
-- [ ] Test the Reviewer agent against [observed trend, causality and scope errors](docs/evaluation.md#where-reasoning-failed).
+- [ ] Test [fiscal comparisons](docs/evaluation.md#where-reasoning-failed) for direction and citation coverage of every period. Check unsupported causal links and inspect [quantity warnings](docs/architecture.md#data-contracts) against the evidence.
+- [ ] Use [Risk cases](docs/evaluation.md#standalone-risk-agent) to test weak materiality justifications and citations that match only the topic. Distinguish incomplete retrieval from evidence that an exposure is absent.
 
 ### Phase 7.3 – Decision Agent
 
@@ -478,6 +479,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Keep GPT-6 Luna as the development default. Once analytical behavior stabilizes, compare GPT-6.2 Sol separately for Fundamental, Market, Risk, Reviewer and Decision where practical. Match frozen inputs, prompt revisions and comparable execution settings. Assess factual correctness, evidence alignment, reasoning, unsupported claims, usefulness, latency, tokens and API cost estimated from measured usage and dated rates. Adopt a costlier model only where observed gains justify it.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
 - [ ] Identify remaining limitations and failure patterns in the complete workflow.
+- [ ] Optional. Measure [repeated passages across searches](docs/evaluation.md#standalone-risk-agent), retrieval diversity and evidence coverage. Test whether deduplication or candidate selection improves final analysis within the same context budget.
 - [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.
 
 ### Phase 10.3 – Reliability and Security

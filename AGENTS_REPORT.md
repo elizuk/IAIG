@@ -22,7 +22,9 @@ Codex was particularly helpful with the repetitive work involved in testing exte
 
 It was useful to be able to give Codex a specific failure and ask it to reproduce it. For instance, when we found page numbers mixed into the text of Amazon’s annual report, we could ask for a filter and check that it still kept numbers from financial tables.
 
-We found that [testing prompts](docs/evaluation.md#standalone-market-agent) was a relatively inexpensive way to improve the application compared with changing its architecture. Our longer Market prompt gave more precise guidance and asked the model to apply methodological rules silently. Across four companies, input tokens rose about 15.1%, but output tokens fell 13.6%, total tokens fell 1.3% and interpretations used 14.4% fewer words. Our exploratory review found clearer links between figures, more company-specific reasoning and less repetition. Clearer instructions may reduce unnecessary prose and reasoning, but we changed content and structure together, so we can’t credit length alone. For other agents, we’d test answer quality, total tokens and the context passed on to later agents before trying to shorten a prompt.
+We found that more detailed instructions could make the analysis more precise, but the effect on token use depended on how the model handled each task. In our [Market comparison](docs/evaluation.md#standalone-market-agent), the model explained relationships between figures more clearly and repeated fewer definitions. Input tokens rose 15.1%, yet total tokens fell 1.3%. In our [Risk comparison](docs/evaluation.md#standalone-risk-agent), the model explained materiality more clearly and returned 13 risks instead of 17. Output excluding reasoning fell 10.2%, but reasoning tokens rose 20.7% and total tokens rose 7.4%.
+
+We changed the wording and structure together, so prompt length alone tells us little. We judge a prompt by how useful the analysis is, how well the cited evidence supports it, what it costs to run and how much context the next agents need to read.
 
 ## Problems and limitations
 

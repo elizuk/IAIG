@@ -199,6 +199,8 @@ Each supported area needs an `unchecked` interpretation citing a return for perf
 
 ### Standalone Risk agent
 
+The [active Risk prompt](../backend/app/prompts/risk_analysis.v2.md) is `uc1_system@v1+risk_analysis@v2`, accepted after [standalone evaluation](evaluation.md#standalone-risk-agent).
+
 The [Risk agent](../backend/app/agents/risk_agent.py) uses up to 16 observations covering operating trends, cash flow, liquidity, leverage, annual P/E, volatility and closing drawdowns. With an eligible original 10-K the first search is required and a second is optional. Only document search is offered, with three passages per search and at most three model requests. Without a filing the agent can use metrics alone. Without supported indicators it can use filing evidence alone.
 
 `RiskAnalysis` accepts up to five ordered exposures or an empty list. Each interpretation and optional scenario carries its own metric aliases and passage IDs. After alias resolution, `verify_risks` returns shared metric facts, ordered `RiskItem` entries and limitations for `RiskFinding`. Business and external interpretations require a retrieved passage. Financial and market interpretations can rely on metrics alone.

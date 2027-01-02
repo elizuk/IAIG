@@ -4,7 +4,7 @@ IAIG is the TEG project for [UC1 company investment analysis](docs/uc1.md). The 
 
 **Available today.** FastAPI and the CLI return the same `AnalysisContext` for a verified common stock listing. It includes a dated close, up to three fiscal years of facts, profitability and year-over-year changes, cash flow, financial health and annual P/E. Check `issues` and each indicator's status and evidence before using the results. Streamlit shows backend connectivity.
 
-**CLI prototypes.** Offline tests cover plain LLM, [Market](docs/architecture.md#standalone-market-agent), [Risk](docs/architecture.md#standalone-risk-agent) and Fundamental analysis with or without [on-demand 10-K search](docs/architecture.md#fundamental-prototype). Live Risk evaluation, multi-agent reports and saved history remain open.
+**Standalone CLI analysis.** We evaluated [Fundamental](docs/architecture.md#fundamental-prototype), [Market](docs/architecture.md#standalone-market-agent) and [Risk](docs/architecture.md#standalone-risk-agent) independently and accepted [Risk v2](docs/evaluation.md#standalone-risk-agent) for the MVP. The CLI also offers a plain LLM baseline. LangGraph integration, Reviewer, Decision, multi-agent reports and saved history remain open.
 
 ## Documentation
 

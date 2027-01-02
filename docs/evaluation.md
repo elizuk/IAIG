@@ -194,11 +194,41 @@ The [shared verifier](architecture.md#data-contracts) now warns about likely qua
 | NVDA | 4 → 5 | 4 → 5 | 10 | partial |
 | GOOGL | 4 → 4 | 3 → 3 | 9 | partial |
 
-Run `20270101T152137671274Z-risk-v1` retained raw responses, snapshots, aliases and retrieved evidence. MSFT's inline IDs and NVDA's H20 product name no longer blocked review. All restored references resolved. Only MSFT's summary changed. All 32 facts matched, with no new rejections or quantity warnings. These results establish structural eligibility only.
+The original live run `20270101T152137671274Z-risk-v1` retained 12 of 17 interpretations and 10 of 14 scenarios. Offline replay `20270101T154856897067Z-verification` reused the raw responses, snapshots, aliases and retrieved evidence. MSFT's inline IDs and NVDA's H20 product name no longer blocked review. All restored references resolved. Only MSFT's summary changed. All 32 facts matched, with no new rejections or quantity warnings. These results establish structural eligibility only.
 
 All four Market v2 raw responses reproduced their findings exactly. Market v3 retained findings only. The saved NVDA “52-week high” statement triggered no warning and its metric sources matched, but its original summary remains unavailable.
 
 Experiment 2 retained resolved Fundamental statements and document citation traces. Rechecking these changed 16 of 18 rejected statements to unchecked, with all 526 facts unchanged and no quantity warnings. Two baseline claims still supplied IDs without retrieval. The original model summaries behind 18 fallbacks were unavailable. The [MSFT growth error](#where-reasoning-failed) illustrates the remaining risk. A valid citation and an unflagged year can accompany an incorrect trend.
+
+## Standalone Risk Agent
+
+We compared the [v1 replay](#offline-replay-of-analytical-verification) with live run `20270101T160218133793Z-risk-v2` under the same simplified verifier. Each prompt ran once per company on the same four frozen contexts, eligible original 10-Ks and financial and market indicators. Both used GPT-6 Luna with medium reasoning, `uc1_system@v1` and the same tool budgets. Each chose its own queries, so retrieved evidence could differ. Timing and token counts come from the original live executions.
+
+| Measure | v1 | v2 |
+|---|---:|---:|
+| Usable interpretations / scenarios | 17 / 14 | 13 / 13 |
+| LOW / MODERATE / HIGH / UNKNOWN | 0 / 17 / 0 / 0 | 0 / 9 / 1 / 3 |
+| Standalone market risks | 4 | 0 |
+| Risks citing metrics and passages | 5 | 5 |
+| Verified quantitative facts | 32 | 10 |
+| Unique passages returned / cited | 22 / 17 | 20 / 15 |
+| Input tokens | 53,587 | 57,516 |
+| Output tokens including reasoning | 9,109 | 9,809 |
+| Reasoning tokens | 5,268 | 6,361 |
+| Total model tokens | 62,696 | 67,325 |
+| Total model execution time | 48.41 s | 52.91 s |
+| Overall analysis time | 70.41 s | 56.27 s |
+
+Both versions made eight searches. Repeated passages rose from two to four. V1 spent 127,602 embedding tokens building indexes. V2 reused all four indexes. Query embeddings used 377 and 351 tokens respectively. Index reuse confounds the time comparison and accounts for the indexing savings. Model time and total model tokens both increased.
+
+**Human decision.** After independent review we accepted [v2](../backend/app/prompts/risk_analysis.v2.md) for the standalone MVP. More explicit materiality reasoning, meaningful use of UNKNOWN and less repetitive market commentary make the findings more useful to the future Reviewer and Decision agents. Every v2 risk included a usable scenario, compared with 14 of 17 in v1. The sample also showed less use of quantitative evidence and some lost coverage.
+
+- **AAPL** distinguished the ability to absorb costs through profitability and cash generation from the difficulty of obtaining components or switching suppliers quickly.
+- **NVDA** distinguished concentrated direct sales from dependence on downstream users. V2 missed the passage linking export controls to H20 inventory consequences. Its UNKNOWN rating reflects limited retrieval coverage.
+- **MSFT** separated infrastructure underuse from operating cost pressure more clearly but omitted the earlier cybersecurity exposure.
+- **GOOGL** explained infrastructure efficiencies more explicitly but left a more direct Search revenue passage uncited and repeated technical references in prose.
+
+Structural checks establish eligibility for review. The human judgment concerns analytical usefulness in these four cases. One run per version per company cannot establish general superiority.
 
 ## Preliminary AAPL retrieval experiment
 
