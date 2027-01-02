@@ -282,7 +282,7 @@ The Fundamental agent and original 10-K RAG implementation are frozen for multi-
 
 ## Phase 6 – Multi-Agent Analysis
 
-Divide the analysis into specialized areas and integrate the agents into the existing LangGraph workflow.
+The integrated analytical MVP is complete through Phase 6.4. The wider Phase 6 checklist remains open for the provider, disclosure and news items in 6.1 and 6.2.
 
 ### Phase 6.1 – Additional Market Data
 
@@ -337,11 +337,11 @@ Divide the analysis into specialized areas and integrate the agents into the exi
 - [x] Verify parallel Fundamental, Market and Risk execution through LangGraph [offline with fixed model responses](backend/tests/test_workflow_integration.py).
 - [x] Join separate typed findings for Reviewer once, preserving claims, evidence and limitations offline. Cross-agent validation belongs to Phase 7.1.
 - [x] Run the [live integrated baseline](docs/evaluation.md#integrated-analytical-workflow) once each for AAPL, MSFT, NVDA and GOOGL and record findings and measurements.
-- [ ] Complete human review and decide whether to accept the integrated analytical baseline.
-- [ ] Handle failures and partial results from individual agents.
-- [ ] Enforce workflow execution limits.
-- [ ] Record per-agent execution metadata.
-- [ ] Test partial failures during parallel execution.
+- [x] Accept the integrated baseline after [human review of NVDA and GOOGL](docs/evaluation.md#integrated-analytical-workflow).
+- [x] Isolate expected analytical failures and preserve partial findings.
+- [x] Bound execution using the fixed graph, LangGraph step limit and existing agent budgets.
+- [x] Record separate per-agent execution metadata.
+- [x] Verify parallel failures, the all-failed outcome and execution limits offline. Phase 6.4 is complete.
 
 **Definition of Done:** Three specialized agents analyze the same company using a consistent data snapshot, their assigned tools, and verifiable evidence.
 
@@ -459,13 +459,17 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 - [x] Define automated coverage and consistency checks and an exploratory six-criterion rubric.
 - [ ] Agree on independent human scoring criteria for the complete UC1 report.
-- [ ] Prepare representative companies from different industries.
+- [ ] Expand beyond the NVDA and GOOGL development cases before final acceptance with representative companies from different industries.
 - [ ] Include profitable and unprofitable companies.
 - [x] Include incomplete data cases for debt, cash flow and share-class valuation.
 - [ ] Prepare verified reference financial facts and calculations.
 - [ ] Before final evaluation, revisit [financial gaps](docs/evaluation.md#filing-checks-after-experiment-1) against original SEC facts and filings. Check alternative XBRL representations for missing `ShortTermBorrowings` across AAPL, MSFT, NVDA and GOOGL, qualifying NVDA capex for FCF and its margin, and class-specific GOOGL EPS for annual P/E. Avoid overlapping debt and unsupported share-class assumptions. Keep unjustified values unavailable. Regression-test corrections and repeat the four-company preflight.
 - [ ] Prepare reference document passages and evidence.
 - [ ] Freeze input snapshots and document versions for reproducible comparisons.
+
+**High priority before comprehensive evaluation**
+
+- [ ] Assess extending annual history with the latest quarterly statements, recent 10-Q facts and retrieval alongside 10-K evidence. Separate annual, quarterly and trailing twelve months (TTM) metrics. Include quarterly year-over-year comparisons and supported TTM valuation. Track reporting freshness and filing availability as of the analysis date to avoid look-ahead bias. Account for fiscal calendars, cumulative year-to-date reporting, derived fourth quarters, amendments and comparable periods.
 
 ### Phase 10.2 – Comparative Evaluation
 
@@ -481,7 +485,7 @@ Evaluate the analytical quality and prepare the project for delivery.
 - [ ] Keep GPT-6 Luna as the development default. Once analytical behavior stabilizes, compare GPT-6.2 Sol separately for Fundamental, Market, Risk, Reviewer and Decision where practical. Match frozen inputs, prompt revisions and comparable execution settings. Assess factual correctness, evidence alignment, reasoning, unsupported claims, usefulness, latency, tokens and API cost estimated from measured usage and dated rates. Adopt a costlier model only where observed gains justify it.
 - [ ] Evaluate the complete multi-agent workflow with RAG. Compare all four variants on frozen cases, linking results to traces, prompt revisions, model versions and parameters.
 - [ ] Optional. Assess simultaneous ingestion of the same filing before enabling both RAG branches. On frozen inputs compare A (Fundamental without RAG) and B (Fundamental with RAG). In both runs Market uses no retrieval and Risk uses RAG. Measure incremental information, redundancy, evidence coverage, usefulness to Reviewer and Decision, token usage and latency.
-- [ ] Identify remaining limitations and failure patterns in the complete workflow.
+- [ ] Identify remaining limitations and failure patterns in the complete workflow. Investigate rejected Market summaries and test short document references (`d01`, `d02`) resolved deterministically to evidence IDs. Evaluate Risk retrieval diversity and material exposure coverage. Investigate latency if Risk becomes a bottleneck.
 - [ ] Optional. Compare `text-embedding-3-small` with a more capable embedding model using identical frozen documents, chunking, queries and retrieval limits in separate compatible indexes. Measure relevance, ranking, evidence coverage, diversity, [repeated passages across searches](docs/evaluation.md#standalone-risk-agent), downstream analytical usefulness, embedding cost, indexing time, storage and query latency. Separately test whether deduplication or candidate selection improves analysis within the same context budget.
 - [ ] Optional. Compare prompt revisions for Fundamental, Market, Risk, Reviewer or Decision on frozen inputs with fixed model and provider settings. Check facts, evidence alignment, reasoning, usefulness and repetition. Measure input, output and total tokens, latency, context consumed and value to Reviewer and Decision. Assess full workflow cost and quality where practical.
 
@@ -519,8 +523,6 @@ Evaluate the analytical quality and prepare the project for delivery.
 
 ## Future Extensions – Outside the TEG MVP
 
-- Extend document retrieval to relevant 10-Q filings.
-- Quarterly and trailing-twelve-month financial metrics.
 - Additional currencies and international markets.
 - Sector-specific financial analysis.
 - Peer company comparisons.

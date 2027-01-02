@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app.models.schemas import FundamentalFinding, MarketFinding, RiskAnalysis, RiskFinding
+from app.observations import Observations, current_run
 from app.services import llm_provider
 from app.tools.document_search import DOCUMENT_TOOL
 from app.tools.financial_tools import FINANCIAL_INDICATOR_TOOL
@@ -88,22 +89,30 @@ def parallel_responses(monkeypatch):
         else:
             answer = mixed_answer(items, schema=RiskAnalysis)
             payload = {"output_text": answer.parsed.model_dump_json()}
+        payload["usage"] = {"input_tokens": len(items), "output_tokens": 1}
         return httpx.Response(200, json=payload, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "post", post)
     return calls
 
 
+@pytest.fixture
+def snapshot_service(monkeypatch, request_data):
+    service = Mock()
+    service.gather_with_document.return_value = request_data.context, DOCUMENT.model_copy(deep=True)
+    monkeypatch.setattr(workflow, "get_company_snapshot_service", lambda: service)
+    return service
+
+
 @pytest.mark.parametrize("with_filing", [True, False], ids=["filing", "metrics-only"])
 def test_parallel_agents_join_once(
-    monkeypatch, request_data, local_index, parallel_responses, with_filing
+    monkeypatch, snapshot_service, local_index, parallel_responses, with_filing
 ):
-    context = request_data.context
-    document = DOCUMENT.model_copy(deep=True) if with_filing else None
+    context, document = snapshot_service.gather_with_document.return_value
+    if not with_filing:
+        document = None
+        snapshot_service.gather_with_document.return_value = context, document
     before = context.model_copy(deep=True)
-    service = Mock()
-    service.gather_with_document.return_value = context, document
-    monkeypatch.setattr(workflow, "get_company_snapshot_service", lambda: service)
 
     completed = {}
     branches = ["fundamental", "market", "risk"]
@@ -133,7 +142,9 @@ def test_parallel_agents_join_once(
     monkeypatch.setattr(workflow.ReviewerAgent, "run", check_join)
     state = workflow.run_investment_workflow("AAPL")
 
-    service.gather_with_document.assert_called_once_with("AAPL", include_market_history=True)
+    snapshot_service.gather_with_document.assert_called_once_with(
+        "AAPL", include_market_history=True
+    )
     assert parallel_responses == {
         "FundamentalAnalysis": [[FINANCIAL_INDICATOR_TOOL]] * 2,
         "MetricAnalysis": [None],
@@ -146,6 +157,16 @@ def test_parallel_agents_join_once(
     assert state["review"].sources == branches
     assert state["decision"].status == "placeholder" and state["decision"].outcome == "undecided"
     assert completed == {key: state[key] for key in branches}
+    assert state["analysis_status"] == "partial"
+    executions = state["executions"]
+    assert set(executions) == set(branches)
+    for key, execution in executions.items():
+        assert execution.status == state[key].status and execution.failure is None
+        assert execution.duration_seconds >= 0
+        assert execution.model_calls == execution.output_tokens
+    assert executions["fundamental"].input_tokens == 6
+    assert executions["market"].input_tokens == 2
+    assert executions["risk"].input_tokens == (7 if with_filing else 2)
     check_evidence(state)
 
 
@@ -181,3 +202,100 @@ def check_evidence(state):
     assert source.accession_number == state["document"].filing.accession_number
     assert item.scenario.evidence_ids == [source.evidence_id]
     assert item.interpretation.evidence_ids == [source.evidence_id, *operating.evidence_ids]
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        {"fundamental"},
+        {"market"},
+        {"risk"},
+        {"fundamental", "risk"},
+        {"fundamental", "market", "risk"},
+    ],
+)
+def test_parallel_provider_failures(
+    failed, monkeypatch, snapshot_service, local_index, parallel_responses, caplog
+):
+    reviewer = Mock(wraps=workflow.ReviewerAgent())
+    monkeypatch.setattr(workflow, "ReviewerAgent", lambda: reviewer)
+    post = httpx.post
+
+    def fail_final_turn(url, **kwargs):
+        response = post(url, **kwargs)  # First turns still synchronize at the barrier.
+        if "output_text" not in response.json():
+            return response
+        schema = kwargs["json"]["text"]["format"]["name"]
+        if schema == "FundamentalAnalysis" and "fundamental" in failed:
+            raise httpx.ReadTimeout("private-detail")
+        if schema == "MetricAnalysis" and "market" in failed:
+            return httpx.Response(429, text="private-detail", request=response.request)
+        if schema == "RiskAnalysis" and "risk" in failed:
+            return httpx.Response(
+                200, json={"output_text": "private-detail"}, request=response.request
+            )
+        return response
+
+    monkeypatch.setattr(httpx, "post", fail_final_turn)
+    outer = Observations()
+    with current_run.set(outer):
+        state = workflow.run_investment_workflow("AAPL")
+        assert current_run.get() is outer and outer == Observations()
+    snapshot_service.gather_with_document.assert_called_once_with(
+        "AAPL", include_market_history=True
+    )
+    reviewer.run.assert_called_once()
+    assert state["analysis_status"] == ("failed" if len(failed) == 3 else "partial")
+    assert state["decision"].status == "placeholder" and state["decision"].outcome == "undecided"
+    assert "private-detail" not in repr(state) + caplog.text
+    expected = {
+        "fundamental": (FundamentalFinding, "timeout", 2, {"get_financial_indicator": 1}),
+        "market": (MarketFinding, "rate_limited", 1, {}),
+        "risk": (RiskFinding, "invalid_output", 2, {"search_company_documents": 1}),
+    }
+    assert reviewer.run.call_args.args[1] == [state[key] for key in expected]
+    for key, (kind, error, calls, tools) in expected.items():
+        finding, execution = state[key], state["executions"][key]
+        assert isinstance(finding, kind) and execution.status == finding.status
+        assert execution.model_calls == calls and execution.tool_calls == tools
+        if key in failed:
+            assert finding.status == "failed" and execution.failure == error
+            assert error in finding.summary and finding.limitations and not finding.claims
+            assert execution.input_tokens is execution.output_tokens is None
+        else:
+            assert execution.failure is None and execution.output_tokens == calls
+            assert finding.status == ("complete" if key == "risk" else "partial")
+            fact = finding.claims[0]
+            assert fact.verification == "verified" and fact.evidence_ids
+            if key == "risk":
+                assert finding.risks[0].scenario.evidence_ids == [
+                    s.evidence_id for s in finding.retrieval.sources if "Item 1A" in s.locator
+                ]
+
+
+def test_integrated_call_ceiling(monkeypatch, snapshot_service, local_index, parallel_responses):
+    post = httpx.post
+
+    def request_tools_until_exhausted(url, **kwargs):
+        body = kwargs["json"]
+        if body.get("tools") and len(body["input"]) > 2:
+            call = body["input"][-2].copy()
+            call["call_id"] = str(len(body["input"]))
+            if call["name"] == DOCUMENT_TOOL["name"]:
+                call["arguments"] = '{"query":"Costs"}'
+            return httpx.Response(200, json={"output": [call]}, request=httpx.Request("POST", url))
+        return post(url, **kwargs)
+
+    monkeypatch.setattr(httpx, "post", request_tools_until_exhausted)
+    state = workflow.run_investment_workflow("AAPL")
+    executions = state["executions"]
+    assert {k: v.model_calls for k, v in executions.items()} == {
+        "fundamental": 4,
+        "market": 1,
+        "risk": 3,
+    }
+    assert executions["fundamental"].tool_calls == {"get_financial_indicator": 3}
+    assert executions["risk"].tool_calls == {"search_company_documents": 2}
+    assert parallel_responses["FundamentalAnalysis"][-1] is None
+    assert parallel_responses["RiskAnalysis"][-1] is None
+    assert all(v.failure is None for v in executions.values())

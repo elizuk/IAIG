@@ -215,15 +215,19 @@ The in-process [workflow](../backend/app/workflows/investment_workflow.py) calls
 
 LangGraph runs three branches in parallel. Each agent builds its own model input and retains its standalone validation and call limits. Invoking the graph can contact live providers.
 
-| Branch | Snapshot inputs | Model tools |
-| --- | --- | --- |
-| [Fundamental](#fundamental-prototype) | Financial facts, indicators, dated close and annual P/E | `get_financial_indicator` only |
-| [Market](#standalone-market-agent) | Dated close, returns, volatility, drawdowns, annual P/E and operating trends | None |
-| [Risk v2](#standalone-risk-agent) | Operating, cash flow, liquidity, leverage, valuation and market risk indicators | `search_company_documents` only for the eligible 10-K |
+| Branch | Snapshot inputs | Tool budget | Max model calls |
+| --- | --- | --- | ---: |
+| [Fundamental](#fundamental-prototype) | Financial facts, indicators, dated close and annual P/E | 3 × `get_financial_indicator` | 4 |
+| [Market](#standalone-market-agent) | Dated close, returns, volatility, drawdowns, annual P/E and operating trends | None | 1 |
+| [Risk v2](#standalone-risk-agent) | Operating, cash flow, liquidity, leverage, valuation and market risk indicators | 2 × `search_company_documents` for the eligible 10-K | 3 |
 
 Only Risk receives the filing. Keeping Fundamental RAG off avoids duplicate searches and preserves the [single-writer assumption](#10-k-indexing) within a run while we assess whether a second reader adds useful evidence.
 
-Each branch writes only its typed finding. LangGraph joins all three before calling Reviewer once, then passes the review to Decision. Both remain placeholders. [Offline tests](../backend/tests/test_workflow_integration.py) synchronize the first model requests and check unchanged inputs, tool access and preservation of each finding and its citations with and without a filing. The [live evaluation](evaluation.md#integrated-analytical-workflow) observed three-way overlap in four runs. Unhandled branch errors stop the workflow and cross-agent evidence checks are pending. Standalone CLI modes are independent.
+**Bounds.** The fixed graph runs acquisition, parallel analysis, review and decision in four steps with a LangGraph recursion limit of five including termination. Each branch runs once, so existing agent limits allow at most eight logical model requests. SEC and Massive GETs use 10-second HTTP timeouts and up to three attempts for network errors, timeouts and HTTP 429/500/502/503/504. Model and embedding POSTs use 30-second HTTP timeouts without retries. Embedding batches are separate from model calls. Qdrant uses client defaults. These bounds provide no end-to-end deadline.
+
+**Outcomes.** Branches preserve complete, partial and unavailable or insufficient-data findings. Retrieval gaps remain agent limitations. Model configuration, request and output failures produce a typed `failed` finding with a safe reason and no claims. Unexpected errors propagate. Reviewer receives all three outcomes once, then Decision remains undecided. Both are placeholders. `analysis_status` is `failed` if all branches failed, `complete` if all completed fully, `partial` if some analysis remains and `unavailable` otherwise.
+
+**Measurements.** Each branch scopes its own [observations](../backend/app/observations.py) and restores the caller's context. `executions` is keyed by agent and holds status, elapsed seconds, attempted model calls, tool requests by name (including rejections), embedding calls, token totals and any safe failure category. Missing or incomplete token totals stay null. Detailed traces stay outside graph state. [Offline tests](../backend/tests/test_workflow_integration.py) check overlap and isolation through failures. The [live baseline](evaluation.md#integrated-analytical-workflow) predates failure isolation. Standalone CLI modes remain independent.
 
 ## Target architecture
 
@@ -231,4 +235,4 @@ Fundamental, Market and Risk findings are intermediate inputs for Reviewer and D
 
 The Fundamental agent selects and interprets metrics that Python calculates and verifies. Retrieved 10-K passages supply company-specific context. Citation checks establish passage identity but cannot verify the interpretation. Future Reviewer tests will examine [unsupported interpretations and inconsistent conclusions](evaluation.md#where-reasoning-failed).
 
-Workflow failure handling, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).
+Cross-agent evidence checks, synthesis and saved [UC1 reports](uc1.md#target-report) remain planned. See the [roadmap](../plan.md) and [comparative runner](evaluation.md).
